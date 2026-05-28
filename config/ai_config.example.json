@@ -1,0 +1,15 @@
+{
+  "provider": "DeepSeek",
+  "api_url": "https://api.deepseek.com",
+  "model": "deepseek-v4-pro",
+  "api_key_storage": {
+    "recommended": "使用环境变量或前端临时输入，不要提交真实 API Key。",
+    "environment_variable": "BATCH_AI_API_KEY",
+    "frontend_behavior": "前端提交 API Key 后，后端只在当前任务运行时使用，不写入 task.json、报告或配置文件。"
+  },
+  "custom_provider_example": {
+    "provider": "Custom Provider",
+    "api_url": "https://your-provider.example.com/v1",
+    "model": "your-model-name"
+  }
+}

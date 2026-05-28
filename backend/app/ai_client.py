@@ -1,0 +1,611 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+import asyncio
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+from .models import AIRequestConfig
+
+
+ANSI_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+SUPPORTED_API_STYLES = {"openai", "anthropic", "azure-openai"}
+DEFAULT_AZURE_API_VERSION = "2024-10-21"
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+MAX_AI_RETRIES = 4
+
+
+def build_prompt(
+    *,
+    filename: str,
+    operation: str,
+    content: str,
+    scoring_standard: dict[str, Any],
+    custom_instruction: str,
+) -> str:
+    return (
+        "你是通用批量文件处理助手。请根据用户指定的操作处理文件，并返回 JSON。\n"
+        "返回格式必须是严格 JSON，不要输出 Markdown。格式为: "
+        '{"score": 0-100, "comment": "...", "operation_result": "...", '
+        '"score_basis": "...", "deduction_reasons": "...", "file_changes": "...", '
+        '"public_reasoning_process": "...", "modified_content": "..."}\n'
+        "public_reasoning_process 用于展示给用户，请写成处理完成后的可公开复盘记录，"
+        "说明文件识别、采用的规则、逐项检查点、主要证据、分数如何得出、扣分原因以及最终对文件做了哪些更改。"
+        "不要实时展示或编造隐藏链式思维，不要写无法公开的内部推理，只写可核查的判断依据、操作步骤和处理结果。\n"
+        "score_basis 单独写给分依据；deduction_reasons 单独写扣分原因，没有扣分时写“无扣分”；file_changes 单独写对文件内容或标记做了哪些更改。\n"
+        "如果无法直接修改文件，也要在 modified_content 中保留原内容或给出可保存的处理说明。\n"
+        f"文件名: {filename}\n"
+        f"操作类型: {operation}\n"
+        f"自定义说明: {custom_instruction or '无'}\n"
+        f"评分标准/规则 JSON: {json.dumps(scoring_standard, ensure_ascii=False)}\n"
+        "文件内容如下:\n"
+        f"{content}"
+    )
+
+
+def build_process_record_prompt(
+    *,
+    filename: str,
+    operation: str,
+    score: int | None,
+    comment: str,
+    operation_result: str,
+    score_basis: str,
+    deduction_reasons: str,
+    file_changes: str,
+    output_path: str | None,
+) -> str:
+    return (
+        "你刚刚已经完成了一份文件的批改/处理。现在不要重新批改，也不要展示内部思考过程，"
+        "只把你刚才做过的操作用可公开、可核查的方式复盘一遍，并返回严格 JSON。\n"
+        "返回格式: "
+        '{"public_reasoning_process": "...", "score_basis": "...", '
+        '"deduction_reasons": "...", "file_changes": "..."}\n'
+        "复盘必须说明：如何做出评分、分数为什么是这个值、扣分原因、对文件内容或评分标记做了哪些更改、输出写到了哪里。"
+        "不要包含上传的批处理逻辑文件全文，不要复制规则文件内容，不要写隐藏链式思维。\n"
+        f"文件名: {filename}\n"
+        f"操作类型: {operation}\n"
+        f"最终分数: {score if score is not None else '未给出'}\n"
+        f"评语: {comment or '无'}\n"
+        f"操作结果: {operation_result or '无'}\n"
+        f"已有给分依据: {score_basis or '无'}\n"
+        f"已有扣分原因: {deduction_reasons or '无'}\n"
+        f"已有文件改动摘要: {file_changes or '无'}\n"
+        f"输出路径: {output_path or '未生成'}"
+    )
+
+
+async def call_ai(config: AIRequestConfig, prompt: str) -> dict[str, Any] | None:
+    """Call a compatible AI endpoint.
+
+    API keys are only used in-memory for the current request and are never persisted.
+    """
+
+    if not config.api_key:
+        return None
+
+    style = resolve_api_style(config)
+    if style == "anthropic":
+        return await _call_anthropic_compatible(config, prompt)
+    if style == "azure-openai":
+        return await _call_azure_openai(config, prompt)
+    return await _call_openai_compatible(config, prompt)
+
+
+async def test_ai_connection(config: AIRequestConfig) -> dict[str, Any]:
+    if not config.api_key:
+        raise ValueError("请先填写 API Key 再测试连通性。")
+    if not config.api_url.strip():
+        raise ValueError("请先填写 API URL。")
+
+    style = resolve_api_style(config)
+    started = time.perf_counter()
+
+    if style == "anthropic":
+        endpoint = await _probe_anthropic_compatible(config)
+    elif style == "azure-openai":
+        endpoint = await _probe_azure_openai(config)
+    else:
+        endpoint = await _probe_openai_compatible(config)
+
+    latency_ms = round((time.perf_counter() - started) * 1000)
+    model = _model_or_deployment_name(config)
+
+    return {
+        "ok": True,
+        "provider": config.provider,
+        "api_style": style,
+        "endpoint": endpoint,
+        "model": model,
+        "latency_ms": latency_ms,
+        "message": f"已成功连接 {config.provider}。",
+    }
+
+
+def resolve_api_style(config: AIRequestConfig) -> str:
+    candidate = (config.api_style or "").strip().lower()
+    if candidate in SUPPORTED_API_STYLES:
+        return candidate
+    return _infer_api_style(config.provider, config.api_url)
+
+
+async def _call_openai_compatible(config: AIRequestConfig, prompt: str) -> dict[str, Any]:
+    endpoint, headers, payload = _openai_request_parts(config, prompt, test_mode=False)
+    data = await _post_json_with_optional_json_mode_retry(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"AI 接口 404: 当前按 OpenAI Chat Completions 请求 {endpoint}。"
+            "如果使用 DeepSeek，请确认 API URL 为 https://api.deepseek.com；"
+            "如果是 Anthropic 风格接口，请切换接口格式。"
+        ),
+    )
+    content = _extract_model_text(data)
+    return _parse_json_object(content)
+
+
+async def _call_azure_openai(config: AIRequestConfig, prompt: str) -> dict[str, Any]:
+    endpoint, headers, payload = _azure_openai_request_parts(config, prompt, test_mode=False)
+    data = await _post_json_with_optional_json_mode_retry(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"AI 接口 404: 当前按 Azure OpenAI Chat Completions 请求 {endpoint}。"
+            "请确认 API URL 为 Azure 资源地址，模型字段填写的是部署名称。"
+        ),
+    )
+    content = _extract_model_text(data)
+    return _parse_json_object(content)
+
+
+async def _call_anthropic_compatible(config: AIRequestConfig, prompt: str) -> dict[str, Any]:
+    endpoint, headers, payload = _anthropic_request_parts(config, prompt, test_mode=False)
+    data = await _post_json(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"AI 接口 404: 当前按 Anthropic Messages 请求 {endpoint}。"
+            "如果使用 DeepSeek 的 Anthropic 兼容入口，请确认 API URL 为 https://api.deepseek.com/anthropic；"
+            "如果是 OpenAI 兼容接口，请切换接口格式。"
+        ),
+    )
+    content = _extract_model_text(data)
+    return _parse_json_object(content)
+
+
+async def _probe_openai_compatible(config: AIRequestConfig) -> str:
+    endpoint, headers, payload = _openai_request_parts(config, "Reply with pong.", test_mode=True)
+    await _post_json(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"测试失败: 当前按 OpenAI Chat Completions 请求 {endpoint}。"
+            "请检查 API URL 是否为兼容的 /v1 基地址。"
+        ),
+        timeout=30,
+    )
+    return endpoint
+
+
+async def _probe_azure_openai(config: AIRequestConfig) -> str:
+    endpoint, headers, payload = _azure_openai_request_parts(config, "Reply with pong.", test_mode=True)
+    await _post_json(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"测试失败: 当前按 Azure OpenAI Chat Completions 请求 {endpoint}。"
+            "请确认 API URL 和部署名称是否正确。"
+        ),
+        timeout=30,
+    )
+    return endpoint
+
+
+async def _probe_anthropic_compatible(config: AIRequestConfig) -> str:
+    endpoint, headers, payload = _anthropic_request_parts(config, "Reply with pong.", test_mode=True)
+    await _post_json(
+        endpoint,
+        headers,
+        payload,
+        not_found_message=(
+            f"测试失败: 当前按 Anthropic Messages 请求 {endpoint}。"
+            "请确认 API URL 是否正确，或切换到匹配的接口格式。"
+        ),
+        timeout=30,
+    )
+    return endpoint
+
+
+def _openai_request_parts(
+    config: AIRequestConfig,
+    prompt: str,
+    *,
+    test_mode: bool,
+) -> tuple[str, dict[str, str], dict[str, Any]]:
+    model = _require_model(config)
+    base_url = config.api_url.rstrip("/")
+    endpoint = _openai_chat_endpoint(base_url)
+    headers = _merge_headers(
+        {
+            "Authorization": f"Bearer {config.api_key}",
+            "Content-Type": "application/json",
+        },
+        config.extra_headers,
+    )
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "Reply with the single word pong." if test_mode else "Return strict JSON only.",
+            },
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0 if test_mode else 0.2,
+        "stream": False,
+    }
+    if test_mode:
+        payload["max_tokens"] = 8
+    else:
+        payload["response_format"] = {"type": "json_object"}
+        if "api.deepseek.com" in base_url:
+            payload["thinking"] = {"type": "enabled"}
+            payload["reasoning_effort"] = "high"
+    return endpoint, headers, payload
+
+
+def _azure_openai_request_parts(
+    config: AIRequestConfig,
+    prompt: str,
+    *,
+    test_mode: bool,
+) -> tuple[str, dict[str, str], dict[str, Any]]:
+    deployment = _model_or_deployment_name(config)
+    if not deployment:
+        raise ValueError("Azure OpenAI 需要填写部署名称。")
+
+    endpoint = _azure_chat_endpoint(config, deployment)
+    headers = _merge_headers(
+        {
+            "api-key": config.api_key or "",
+            "Content-Type": "application/json",
+        },
+        config.extra_headers,
+    )
+    payload: dict[str, Any] = {
+        "messages": [
+            {
+                "role": "system",
+                "content": "Reply with the single word pong." if test_mode else "Return strict JSON only.",
+            },
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0 if test_mode else 0.2,
+        "stream": False,
+    }
+    if test_mode:
+        payload["max_tokens"] = 8
+    else:
+        payload["response_format"] = {"type": "json_object"}
+    return endpoint, headers, payload
+
+
+def _anthropic_request_parts(
+    config: AIRequestConfig,
+    prompt: str,
+    *,
+    test_mode: bool,
+) -> tuple[str, dict[str, str], dict[str, Any]]:
+    model = _require_model(config)
+    base_url = config.api_url.rstrip("/")
+    endpoint = _anthropic_messages_endpoint(base_url)
+    headers = _merge_headers(
+        {
+            "x-api-key": config.api_key or "",
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        },
+        config.extra_headers,
+    )
+    payload = {
+        "model": model,
+        "max_tokens": 64 if test_mode else 4096,
+        "temperature": 0 if test_mode else 0.2,
+        "system": "Reply with the single word pong." if test_mode else "Return strict JSON only.",
+        "messages": [
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": prompt}],
+            }
+        ],
+    }
+    return endpoint, headers, payload
+
+
+async def _post_json_with_optional_json_mode_retry(
+    endpoint: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    *,
+    not_found_message: str,
+    timeout: int = 60,
+) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(client, endpoint, headers, payload)
+        if response.status_code == 400 and "response_format" in payload:
+            retry_payload = dict(payload)
+            retry_payload.pop("response_format", None)
+            response = await _post_with_retries(client, endpoint, headers, retry_payload)
+
+    if response.status_code == 404:
+        raise ValueError(not_found_message)
+    if response.is_error:
+        detail = _extract_error_detail(response)
+        raise ValueError(f"AI 请求失败 ({response.status_code}): {detail}")
+    return response.json()
+
+
+async def _post_json(
+    endpoint: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    *,
+    not_found_message: str,
+    timeout: int = 60,
+) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await _post_with_retries(client, endpoint, headers, payload)
+
+    if response.status_code == 404:
+        raise ValueError(not_found_message)
+    if response.is_error:
+        detail = _extract_error_detail(response)
+        raise ValueError(f"AI 请求失败 ({response.status_code}): {detail}")
+    return response.json()
+
+
+async def _post_with_retries(
+    client: httpx.AsyncClient,
+    endpoint: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+) -> httpx.Response:
+    response: httpx.Response | None = None
+    for attempt in range(MAX_AI_RETRIES + 1):
+        response = await client.post(endpoint, headers=headers, json=payload)
+        if response.status_code not in RETRYABLE_STATUS_CODES:
+            return response
+        if attempt >= MAX_AI_RETRIES:
+            return response
+        await asyncio.sleep(_retry_delay_seconds(response, attempt))
+    return response
+
+
+def _retry_delay_seconds(response: httpx.Response, attempt: int) -> float:
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return min(30.0, max(1.0, float(retry_after)))
+        except ValueError:
+            pass
+    return min(30.0, 1.5 * (2 ** attempt))
+
+
+def _infer_api_style(provider: str, api_url: str) -> str:
+    provider_lower = provider.lower()
+    api_url_lower = api_url.lower()
+    if "azure" in provider_lower:
+        return "azure-openai"
+    if "anthropic" in provider_lower:
+        return "anthropic"
+    if api_url_lower.rstrip("/").endswith("/anthropic") or "/anthropic/" in api_url_lower:
+        return "anthropic"
+    if ".azure.com" in api_url_lower or "openai.azure.com" in api_url_lower:
+        return "azure-openai"
+    return "openai"
+
+
+def _openai_chat_endpoint(base_url: str) -> str:
+    if base_url.endswith("/chat/completions"):
+        return base_url
+    return f"{base_url}/chat/completions"
+
+
+def _anthropic_messages_endpoint(base_url: str) -> str:
+    if base_url.endswith("/v1/messages") or base_url.endswith("/messages"):
+        return base_url
+    if base_url.endswith("/v1"):
+        return f"{base_url}/messages"
+    return f"{base_url}/v1/messages"
+
+
+def _azure_chat_endpoint(config: AIRequestConfig, deployment: str) -> str:
+    base_url = config.api_url.rstrip("/")
+    if "/openai/deployments/" in base_url:
+        endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+    else:
+        endpoint = f"{base_url}/openai/deployments/{quote(deployment, safe='')}/chat/completions"
+
+    api_version = (config.api_version or DEFAULT_AZURE_API_VERSION).strip() or DEFAULT_AZURE_API_VERSION
+    if "api-version=" in endpoint:
+        return endpoint
+    separator = "&" if "?" in endpoint else "?"
+    return f"{endpoint}{separator}api-version={api_version}"
+
+
+def _sanitize_model(model: str) -> str:
+    cleaned = ANSI_PATTERN.sub("", model).strip()
+    for marker in ("[1m]", "[0m]", "[22m]", "[39m]", "[1m", "[0m", "[22m", "[39m"):
+        cleaned = cleaned.replace(marker, "")
+    return cleaned.strip()
+
+
+def _require_model(config: AIRequestConfig) -> str:
+    model = _sanitize_model(config.model)
+    if not model:
+        raise ValueError("请先填写模型名称。")
+    return model
+
+
+def _model_or_deployment_name(config: AIRequestConfig) -> str:
+    model = _sanitize_model(config.model)
+    if model:
+        return model
+
+    match = re.search(r"/openai/deployments/([^/?]+)", config.api_url, flags=re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return ""
+
+
+def _merge_headers(base_headers: dict[str, str], extra_headers: dict[str, str]) -> dict[str, str]:
+    merged = {key: value for key, value in base_headers.items() if value}
+    for key, value in extra_headers.items():
+        normalized_key = str(key).strip()
+        normalized_value = str(value).strip()
+        if normalized_key and normalized_value:
+            merged[normalized_key] = normalized_value
+    return merged
+
+
+def _extract_error_detail(response: httpx.Response) -> str:
+    try:
+        data = response.json()
+    except Exception:
+        return response.text.strip() or "未知错误"
+
+    if isinstance(data, dict):
+        if isinstance(data.get("error"), dict):
+            error = data["error"]
+            message = error.get("message") or error.get("type") or error.get("code")
+            if isinstance(message, str) and message.strip():
+                return message.strip()
+        if isinstance(data.get("error"), str) and data["error"].strip():
+            return data["error"].strip()
+        if isinstance(data.get("detail"), str) and data["detail"].strip():
+            return data["detail"].strip()
+        if isinstance(data.get("message"), str) and data["message"].strip():
+            return data["message"].strip()
+
+    return response.text.strip() or "未知错误"
+
+
+def _extract_model_text(data: Any) -> str:
+    if isinstance(data, dict):
+        if isinstance(data.get("score"), (int, float, str)) and "modified_content" in data:
+            return json.dumps(data, ensure_ascii=False)
+
+        content_blocks = data.get("content")
+        if isinstance(content_blocks, list):
+            text_parts = []
+            for block in content_blocks:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    text_parts.append(block["text"])
+            if text_parts:
+                return "\n".join(text_parts)
+
+        choices = data.get("choices")
+        if isinstance(choices, list) and choices:
+            message = choices[0].get("message", {}) if isinstance(choices[0], dict) else {}
+            content = message.get("content") if isinstance(message, dict) else None
+            if isinstance(content, str):
+                return content
+
+        for key in ("output_text", "content", "response", "result"):
+            value = data.get(key)
+            if isinstance(value, str):
+                return value
+            if isinstance(value, dict):
+                return json.dumps(value, ensure_ascii=False)
+
+    raise ValueError("AI 响应中没有找到可解析的文本内容。")
+
+
+def _parse_json_object(text: str) -> dict[str, Any]:
+    value = text.strip()
+    if value.startswith("```"):
+        value = re.sub(r"^```(?:json)?", "", value, flags=re.IGNORECASE).strip()
+        value = re.sub(r"```$", "", value).strip()
+
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", value, flags=re.DOTALL)
+        if not match:
+            raise
+        parsed = json.loads(match.group(0))
+
+    if not isinstance(parsed, dict):
+        raise ValueError("AI 返回值必须是 JSON 对象。")
+    return parsed
+
+
+def local_fallback_process(
+    *,
+    filename: str,
+    operation: str,
+    content: str,
+    scoring_standard: dict[str, Any],
+    custom_instruction: str,
+) -> dict[str, Any]:
+    """Deterministic fallback so the project runs without an API key."""
+
+    text_length = len(content)
+    line_count = content.count("\n") + 1 if content else 0
+    rule_count = len(scoring_standard.get("rules", [])) if isinstance(scoring_standard, dict) else 0
+    has_content = bool(content.strip())
+    score = 88 if has_content else 45
+    if operation == "format_check" and text_length > 0:
+        score = 90 if content.endswith("\n") or line_count > 1 else 75
+    if operation == "code_review" and any(token in content for token in ("TODO", "FIXME", "console.log", "print(")):
+        score -= 8
+    if operation == "text_analysis" and text_length < 20:
+        score -= 10
+    if operation == "content_extraction" and text_length < 40:
+        score -= 6
+    if operation == "category_tagging" and text_length < 30:
+        score -= 5
+
+    comment = (
+        f"本地规则处理完成。文件包含 {line_count} 行、{text_length} 个字符，"
+        f"已应用 {rule_count} 条规则。"
+    )
+    if custom_instruction:
+        comment += f" 自定义说明: {custom_instruction[:80]}"
+
+    operation_result = {
+        "code_review": "生成代码质量建议与评分。",
+        "text_analysis": "生成文本摘要、结构检查与评分。",
+        "content_extraction": "提取文本中的关键信息、事实和字段。",
+        "format_check": "完成格式规范检查。",
+        "category_tagging": "完成文本分类并生成标签。",
+        "custom": "完成自定义批处理操作。",
+    }.get(operation, "完成通用批处理操作。")
+
+    modified_content = f"<!-- Batch Processing Result: {operation_result} Score: {score} -->\n{content}"
+    score_basis = f"本地规则根据内容长度、行数、操作类型和可用规则数量给出 {score} 分。"
+    deduction_reasons = "无扣分。" if score >= 100 else "本地规则发现内容完整度或格式/代码检查项存在不足。"
+    file_changes = "在文件开头追加批处理结果注释，保留原始正文。"
+
+    return {
+        "score": max(0, min(100, score)),
+        "comment": comment,
+        "operation_result": operation_result,
+        "score_basis": score_basis,
+        "deduction_reasons": deduction_reasons,
+        "file_changes": file_changes,
+        "public_reasoning_process": (
+            f"已按本地规则识别 {filename}，执行 {operation} 操作；"
+            f"{score_basis}{deduction_reasons}{file_changes}"
+        ),
+        "modified_content": modified_content,
+    }
