@@ -890,6 +890,11 @@ a {
   font-size: 13px;
 }
 
+.drop-zone .upload-mode-hint {
+  max-width: 430px;
+  line-height: 1.7;
+}
+
 .drop-actions {
   display: flex;
   justify-content: center;

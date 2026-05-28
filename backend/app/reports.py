@@ -8,6 +8,20 @@ from pathlib import Path
 from .models import TaskSummary
 
 
+REPORT_LABELS = {
+    "code_review": {"score": "分数", "comment": "评语", "result": "批改结果"},
+    "text_analysis": {"score": "分析质量", "comment": "摘要", "result": "分析结果"},
+    "content_extraction": {"score": "提取完整度", "comment": "提取摘要", "result": "提取结果"},
+    "format_check": {"score": "规范度", "comment": "检查结论", "result": "检查结果"},
+    "category_tagging": {"score": "置信度", "comment": "分类摘要", "result": "分类 / 标签"},
+    "custom": {"score": "完成度", "comment": "简要说明", "result": "处理结果"},
+}
+
+
+def _report_labels(task: TaskSummary) -> dict[str, str]:
+    return REPORT_LABELS.get(task.operation, REPORT_LABELS["custom"])
+
+
 def write_json_report(task: TaskSummary, report_dir: Path) -> Path:
     report_dir.mkdir(parents=True, exist_ok=True)
     path = report_dir / "report.json"
@@ -17,6 +31,7 @@ def write_json_report(task: TaskSummary, report_dir: Path) -> Path:
 
 def write_html_report(task: TaskSummary, report_dir: Path) -> Path:
     report_dir.mkdir(parents=True, exist_ok=True)
+    labels = _report_labels(task)
     rows = []
     for item in task.results:
         rows.append(
@@ -56,7 +71,7 @@ def write_html_report(task: TaskSummary, report_dir: Path) -> Path:
     <div>规则<strong>{html.escape(task.rule_name)}</strong></div>
   </div>
   <table>
-    <thead><tr><th>文件</th><th>状态</th><th>分数</th><th>评语</th><th>操作结果</th></tr></thead>
+    <thead><tr><th>文件</th><th>状态</th><th>{html.escape(labels["score"])}</th><th>{html.escape(labels["comment"])}</th><th>{html.escape(labels["result"])}</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </body>
@@ -68,6 +83,7 @@ def write_html_report(task: TaskSummary, report_dir: Path) -> Path:
 
 def write_pdf_report(task: TaskSummary, report_dir: Path) -> Path:
     report_dir.mkdir(parents=True, exist_ok=True)
+    labels = _report_labels(task)
     path = report_dir / "report.pdf"
     try:
         from reportlab.lib.pagesizes import A4
@@ -104,7 +120,7 @@ def write_pdf_report(task: TaskSummary, report_dir: Path) -> Path:
                 c.showPage()
                 c.setFont(font_name, 10)
                 y = height - 48
-            line = f"{item.relative_path} | {item.status} | 分数: {item.score if item.score is not None else '-'}"
+            line = f"{item.relative_path} | {item.status} | {labels['score']}: {item.score if item.score is not None else '-'}"
             c.drawString(42, y, line[:110])
             y -= 15
             c.drawString(58, y, (item.comment or item.operation_result)[:100])

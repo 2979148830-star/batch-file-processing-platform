@@ -33,7 +33,7 @@ class AIRequestConfig(BaseModel):
 
 
 class TaskConfig(BaseModel):
-    operation: OperationType = "text_analysis"
+    operation: OperationType = "code_review"
     custom_instruction: str = ""
     scoring_standard: dict[str, Any] = Field(default_factory=dict)
     ai: AIRequestConfig = Field(default_factory=AIRequestConfig)
@@ -65,8 +65,8 @@ class TaskWorkEvent(BaseModel):
 class TaskSummary(BaseModel):
     task_id: str
     status: TaskStatus = "queued"
-    operation: OperationType = "text_analysis"
-    operation_label: str = "文本分析"
+    operation: OperationType = "code_review"
+    operation_label: str = "代码批改"
     rule_name: str = "未命名规则"
     ai_provider: str = "DeepSeek"
     ai_model: str = "deepseek-v4-pro"
@@ -118,9 +118,9 @@ class TaskSummary(BaseModel):
 
 
 OPERATIONS: dict[str, str] = {
+    "code_review": "代码批改",
     "text_analysis": "文本分析",
     "content_extraction": "内容提取",
-    "code_review": "代码批改",
     "format_check": "格式检查",
     "category_tagging": "分类标签",
     "custom": "自定义操作",

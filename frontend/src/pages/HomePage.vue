@@ -53,6 +53,7 @@ const {
   navGroups,
   workflowSteps,
   uploadTypes,
+  uploadModeHint,
   helpGuideSteps,
   helpTips,
   chinaApiDocs,
@@ -87,6 +88,10 @@ const {
   statusText,
   statusTone,
   taskRuleLabel,
+  resultScoreHeader,
+  resultSummaryHeader,
+  resultDisplayText,
+  aiProcessPlaceholder,
   displayTaskName,
   eventPhaseLabel,
   displayThinkingTitle,
@@ -95,7 +100,9 @@ const {
   splitFilePath,
   outputDisplayName,
   outputDisplayParent,
+  selectUploadType,
   triggerUpload,
+  triggerFolderUpload,
   handleFileChange,
   removeFile,
   clearFiles,
@@ -140,7 +147,7 @@ const {
   <section id="overview" class="hero-row">
     <div>
       <h1>欢迎使用批处理文件平台</h1>
-      <p>按班级或作业批量上传，逐份调用 AI 批改，并集中导出结果与报告。</p>
+      <p>按班级或作业批量上传，逐份调用 AI 处理，并集中导出结果与报告。</p>
     </div>
   </section>
 
@@ -193,7 +200,8 @@ const {
           :key="type.key"
           type="button"
           :class="{ active: selectedUploadType === type.key }"
-          @click="triggerUpload(type.key)"
+          :aria-pressed="selectedUploadType === type.key"
+          @click="selectUploadType(type.key)"
         >
           <component :is="type.icon" :size="16" />
           {{ type.label }}
@@ -204,10 +212,10 @@ const {
           <CloudUpload :size="46" />
         </div>
         <strong>拖拽文件或文件夹到此处上传</strong>
-        <span>支持单文件、多文件、ZIP 压缩包和文件夹</span>
+        <span class="upload-mode-hint">{{ uploadModeHint }}</span>
         <div class="drop-actions">
-          <button type="button" @click="triggerUpload('multiple')">选择文件</button>
-          <button class="secondary-action" type="button" @click="triggerUpload('folder')">选择文件夹</button>
+          <button type="button" @click="triggerUpload(selectedUploadType === 'folder' ? 'multiple' : selectedUploadType)">选择文件</button>
+          <button class="secondary-action" type="button" @click="triggerFolderUpload">选择文件夹</button>
         </div>
       </div>
       <div class="selected-files" v-if="selectedFiles.length" aria-label="已选择文件列表">
@@ -509,7 +517,7 @@ const {
             :disabled="isTogglingPause"
             @click="togglePauseTask('pause')"
           >
-            暂停批改
+            暂停处理
           </button>
           <button
             v-if="canResumeTask"
@@ -518,7 +526,7 @@ const {
             :disabled="isTogglingPause"
             @click="togglePauseTask('resume')"
           >
-            继续批改
+            继续处理
           </button>
         </div>
       </div>
@@ -530,7 +538,7 @@ const {
 
       <div v-else class="ai-work-content">
         <div class="ai-work-focus" :class="aiWorkFocus.tone">
-          <span>当前批改进度</span>
+          <span>当前处理进度</span>
           <strong>{{ aiWorkFocus.label }}</strong>
           <p>{{ aiWorkFocus.detail }}</p>
         </div>
@@ -576,7 +584,7 @@ const {
                   <pre class="ai-work-log-text">{{ displayThinkingDetail(event, currentTask) }}</pre>
                 </article>
               </div>
-              <p v-else class="ai-work-placeholder">AI 完成评分并写入输出文件后，会在这里展示处理复盘：如何做出评分、扣分原因、处理结果和文件改动。</p>
+              <p v-else class="ai-work-placeholder">{{ aiProcessPlaceholder(currentTask) }}</p>
             </section>
 
             <section class="ai-work-subpanel">
@@ -615,7 +623,7 @@ const {
           <p class="result-panel-copy">
             {{ currentTask
               ? `共 ${taskResults.length} 个文件，已完成 ${currentTask.processed_files} 个，失败 ${currentTask.failed_files} 个。`
-              : '提交任务后，这里会显示每个文件的状态、分数、评语和输出结果。' }}
+              : `提交任务后，这里会显示每个文件的状态、${resultScoreHeader()}、${resultSummaryHeader()}和输出结果。` }}
           </p>
         </div>
         <div class="panel-head-actions result-export-actions">
@@ -645,7 +653,7 @@ const {
         <div class="result-empty-icon">
           <FileCheck2 :size="28" />
         </div>
-        <span>提交任务后，这里会显示每个文件的状态、分数、评语和输出结果。</span>
+        <span>提交任务后，这里会显示每个文件的状态、{{ resultScoreHeader() }}、{{ resultSummaryHeader() }}和输出结果。</span>
       </div>
       <div v-else class="table-wrap result-table-wrap">
         <table>
@@ -654,8 +662,8 @@ const {
               <th>文件名</th>
               <th>操作类型</th>
               <th>状态</th>
-              <th>分数</th>
-              <th>评语 / 操作结果</th>
+              <th>{{ resultScoreHeader(currentTask) }}</th>
+              <th>{{ resultSummaryHeader(currentTask) }}</th>
               <th>输出</th>
               <th>操作</th>
             </tr>
@@ -673,7 +681,7 @@ const {
                 <span class="status-pill" :class="statusTone(item.status)">{{ statusText(item.status) }}</span>
               </td>
               <td>{{ item.score ?? '-' }}</td>
-              <td>{{ item.comment || item.error || item.operation_result }}</td>
+              <td>{{ resultDisplayText(item, currentTask) }}</td>
               <td class="result-output-cell">
                 <a v-if="item.output_path" class="result-output-link" :href="outputUrl(item)" :title="item.output_path">
                   <strong>{{ outputDisplayName(item) }}</strong>
@@ -686,7 +694,7 @@ const {
                   <button
                     class="result-row-action"
                     type="button"
-                    title="使用当前规则和 AI 配置重新批改该文件"
+                    title="使用当前规则和 AI 配置重新处理该文件"
                     :disabled="!canReprocessResultItem(item) || isResultActionPending(item.id)"
                     @click="reprocessResult(item)"
                   >
@@ -696,7 +704,7 @@ const {
                   <button
                     class="result-row-action danger"
                     type="button"
-                    title="清空该文件的分数、评语和输出文件"
+                    title="清空该文件的处理结果和输出文件"
                     :disabled="!canClearResultItem(item) || isResultActionPending(item.id)"
                     @click="clearResult(item)"
                   >

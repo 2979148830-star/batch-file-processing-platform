@@ -27,6 +27,36 @@ def build_prompt(
     scoring_standard: dict[str, Any],
     custom_instruction: str,
 ) -> str:
+    operation_guidance = {
+        "code_review": (
+            "当前是代码批改任务。score 表示代码得分；comment 写批改评语；operation_result 写问题、建议和修改结论；"
+            "public_reasoning_process 重点说明检查点、问题证据、给分依据、扣分原因和文件改动。"
+        ),
+        "text_analysis": (
+            "当前是文本分析任务。score 表示分析完整度或质量，不要写成代码批改分；comment 写简短摘要；"
+            "operation_result 写主题、关键词、结构、主要发现和结论；deduction_reasons 写文本分析中的不足或“未发现明显不足”；"
+            "file_changes 写输出说明，不要写成代码改动。"
+        ),
+        "content_extraction": (
+            "当前是内容提取任务。score 表示提取完整度或置信度；comment 写提取摘要；"
+            "operation_result 写提取出的字段、事实、数字、实体和关键结论；deduction_reasons 写遗漏风险或“未发现明显遗漏”；"
+            "file_changes 写输出说明，不要写成代码改动。"
+        ),
+        "format_check": (
+            "当前是格式检查任务。score 表示格式规范度；comment 写检查结论；"
+            "operation_result 写命中的格式规则、异常项、字段问题和修正建议；deduction_reasons 写异常项或“未发现明显异常”；"
+            "file_changes 写输出说明，不要写成代码改动。"
+        ),
+        "category_tagging": (
+            "当前是分类标签任务。score 表示分类置信度；comment 写分类摘要；"
+            "operation_result 写分类结果、标签列表、标签依据和不确定因素；deduction_reasons 写不确定因素或“无明显不确定因素”；"
+            "file_changes 写输出说明，不要写成代码改动。"
+        ),
+        "custom": (
+            "当前是自定义处理任务。score 表示完成度或结果质量；comment 写简短说明；"
+            "operation_result 按用户自定义规则输出处理结果；deduction_reasons 写注意事项或“无明显问题”；file_changes 写输出说明。"
+        ),
+    }.get(operation, "请按当前操作类型组织结果，不要固定套用代码批改话术。")
     return (
         "你是通用批量文件处理助手。请根据用户指定的操作处理文件，并返回 JSON。\n"
         "返回格式必须是严格 JSON，不要输出 Markdown。格式为: "
@@ -34,9 +64,11 @@ def build_prompt(
         '"score_basis": "...", "deduction_reasons": "...", "file_changes": "...", '
         '"public_reasoning_process": "...", "modified_content": "..."}\n'
         "public_reasoning_process 用于展示给用户，请写成处理完成后的可公开复盘记录，"
-        "说明文件识别、采用的规则、逐项检查点、主要证据、分数如何得出、扣分原因以及最终对文件做了哪些更改。"
+        "说明文件识别、采用的规则、逐项检查点、主要证据、结果值如何得出、发现的问题以及最终输出了什么。"
         "不要实时展示或编造隐藏链式思维，不要写无法公开的内部推理，只写可核查的判断依据、操作步骤和处理结果。\n"
-        "score_basis 单独写给分依据；deduction_reasons 单独写扣分原因，没有扣分时写“无扣分”；file_changes 单独写对文件内容或标记做了哪些更改。\n"
+        "score_basis 单独写结果值依据；deduction_reasons 单独写问题、不足、异常或不确定因素，没有时按任务类型写“未发现明显问题”；"
+        "file_changes 单独写输出说明或文件内容变化。\n"
+        f"操作说明: {operation_guidance}\n"
         "如果无法直接修改文件，也要在 modified_content 中保留原内容或给出可保存的处理说明。\n"
         f"文件名: {filename}\n"
         f"操作类型: {operation}\n"
@@ -59,22 +91,30 @@ def build_process_record_prompt(
     file_changes: str,
     output_path: str | None,
 ) -> str:
+    operation_guidance = {
+        "code_review": "按代码批改口径复盘：评分、给分依据、扣分原因、问题证据、修改建议和文件改动。",
+        "text_analysis": "按文本分析口径复盘：分析完成度、主题/结构/关键词、主要发现、文本不足和输出说明，不要写成代码批改。",
+        "content_extraction": "按内容提取口径复盘：提取完整度、字段/事实/实体、遗漏风险和输出说明，不要写成代码批改。",
+        "format_check": "按格式检查口径复盘：格式规范度、命中规则、异常项、修正建议和输出说明，不要写成代码批改。",
+        "category_tagging": "按分类标签口径复盘：分类置信度、标签结果、分类依据、不确定因素和输出说明，不要写成代码批改。",
+        "custom": "按自定义处理口径复盘：完成度、规则命中、主要证据、处理结论和输出说明。",
+    }.get(operation, "按当前操作类型复盘，不要固定套用代码批改话术。")
     return (
-        "你刚刚已经完成了一份文件的批改/处理。现在不要重新批改，也不要展示内部思考过程，"
+        "你刚刚已经完成了一份文件的批量处理。现在不要重新处理，也不要展示内部思考过程，"
         "只把你刚才做过的操作用可公开、可核查的方式复盘一遍，并返回严格 JSON。\n"
         "返回格式: "
         '{"public_reasoning_process": "...", "score_basis": "...", '
         '"deduction_reasons": "...", "file_changes": "..."}\n'
-        "复盘必须说明：如何做出评分、分数为什么是这个值、扣分原因、对文件内容或评分标记做了哪些更改、输出写到了哪里。"
+        f"复盘要求: {operation_guidance} 输出写到了哪里也要说明。"
         "不要包含上传的批处理逻辑文件全文，不要复制规则文件内容，不要写隐藏链式思维。\n"
         f"文件名: {filename}\n"
         f"操作类型: {operation}\n"
-        f"最终分数: {score if score is not None else '未给出'}\n"
-        f"评语: {comment or '无'}\n"
+        f"最终结果值: {score if score is not None else '未给出'}\n"
+        f"简要说明: {comment or '无'}\n"
         f"操作结果: {operation_result or '无'}\n"
-        f"已有给分依据: {score_basis or '无'}\n"
-        f"已有扣分原因: {deduction_reasons or '无'}\n"
-        f"已有文件改动摘要: {file_changes or '无'}\n"
+        f"已有结果值依据: {score_basis or '无'}\n"
+        f"已有问题/不足/异常: {deduction_reasons or '无'}\n"
+        f"已有输出说明: {file_changes or '无'}\n"
         f"输出路径: {output_path or '未生成'}"
     )
 
@@ -575,26 +615,26 @@ def local_fallback_process(
     if operation == "category_tagging" and text_length < 30:
         score -= 5
 
+    profile = _fallback_operation_profile(operation)
     comment = (
-        f"本地规则处理完成。文件包含 {line_count} 行、{text_length} 个字符，"
+        f"{profile['comment_prefix']}文件包含 {line_count} 行、{text_length} 个字符，"
         f"已应用 {rule_count} 条规则。"
     )
     if custom_instruction:
         comment += f" 自定义说明: {custom_instruction[:80]}"
 
-    operation_result = {
-        "code_review": "生成代码质量建议与评分。",
-        "text_analysis": "生成文本摘要、结构检查与评分。",
-        "content_extraction": "提取文本中的关键信息、事实和字段。",
-        "format_check": "完成格式规范检查。",
-        "category_tagging": "完成文本分类并生成标签。",
-        "custom": "完成自定义批处理操作。",
-    }.get(operation, "完成通用批处理操作。")
-
-    modified_content = f"<!-- Batch Processing Result: {operation_result} Score: {score} -->\n{content}"
-    score_basis = f"本地规则根据内容长度、行数、操作类型和可用规则数量给出 {score} 分。"
-    deduction_reasons = "无扣分。" if score >= 100 else "本地规则发现内容完整度或格式/代码检查项存在不足。"
-    file_changes = "在文件开头追加批处理结果注释，保留原始正文。"
+    operation_result = profile["operation_result"]
+    modified_content = _fallback_modified_content(
+        filename=filename,
+        operation=operation,
+        score=score,
+        comment=comment,
+        operation_result=operation_result,
+        content=content,
+    )
+    score_basis = f"本地规则根据{profile['basis']}给出 {score} 的结果值。"
+    deduction_reasons = _fallback_issue_text(operation, score)
+    file_changes = profile["file_changes"]
 
     return {
         "score": max(0, min(100, score)),
@@ -604,8 +644,112 @@ def local_fallback_process(
         "deduction_reasons": deduction_reasons,
         "file_changes": file_changes,
         "public_reasoning_process": (
-            f"已按本地规则识别 {filename}，执行 {operation} 操作；"
+            f"已按本地规则识别 {filename}，执行{profile['label']}；"
             f"{score_basis}{deduction_reasons}{file_changes}"
         ),
         "modified_content": modified_content,
     }
+
+
+def _fallback_operation_profile(operation: str) -> dict[str, str]:
+    return {
+        "code_review": {
+            "label": "代码批改",
+            "comment_prefix": "本地代码批改完成。",
+            "operation_result": "生成代码质量建议与评分。",
+            "basis": "内容长度、行数、代码提示词和可用规则数量",
+            "file_changes": "在文件开头追加代码批改结果注释，保留原始正文。",
+        },
+        "text_analysis": {
+            "label": "文本分析",
+            "comment_prefix": "本地文本分析完成。",
+            "operation_result": "生成文本摘要、结构观察、关键词和主要发现。",
+            "basis": "文本长度、行数、可分析内容量和可用规则数量",
+            "file_changes": "输出文件保存文本分析摘要、关键观察和原文摘录，不按代码改动展示。",
+        },
+        "content_extraction": {
+            "label": "内容提取",
+            "comment_prefix": "本地内容提取完成。",
+            "operation_result": "提取文本中的关键信息、事实、数字和字段。",
+            "basis": "文本长度、可识别字段数量、事实密度和可用规则数量",
+            "file_changes": "输出文件保存提取结果和原文摘录，不按代码改动展示。",
+        },
+        "format_check": {
+            "label": "格式检查",
+            "comment_prefix": "本地格式检查完成。",
+            "operation_result": "完成格式规范、字段完整性和异常内容检查。",
+            "basis": "行数、换行情况、字段完整性线索和可用规则数量",
+            "file_changes": "输出文件保存格式检查结论、异常提示和原文摘录，不按代码改动展示。",
+        },
+        "category_tagging": {
+            "label": "分类标签",
+            "comment_prefix": "本地分类标签完成。",
+            "operation_result": "完成文本分类并生成候选标签。",
+            "basis": "文本长度、主题线索、标签可判定性和可用规则数量",
+            "file_changes": "输出文件保存分类标签、依据和原文摘录，不按代码改动展示。",
+        },
+        "custom": {
+            "label": "自定义处理",
+            "comment_prefix": "本地自定义处理完成。",
+            "operation_result": "完成自定义批处理操作。",
+            "basis": "内容长度、规则数量和自定义要求匹配情况",
+            "file_changes": "输出文件保存自定义处理结果和原文摘录。",
+        },
+    }.get(operation, {
+        "label": "通用处理",
+        "comment_prefix": "本地处理完成。",
+        "operation_result": "完成通用批处理操作。",
+        "basis": "内容长度、行数、操作类型和可用规则数量",
+        "file_changes": "输出文件保存处理结果和原文摘录。",
+    })
+
+
+def _fallback_issue_text(operation: str, score: int) -> str:
+    if score >= 90:
+        return {
+            "code_review": "未发现明显扣分点。",
+            "text_analysis": "未发现明显文本分析遗漏。",
+            "content_extraction": "未发现明显遗漏风险。",
+            "format_check": "未发现明显格式异常。",
+            "category_tagging": "未发现明显不确定因素。",
+            "custom": "未发现明显注意事项。",
+        }.get(operation, "未发现明显问题。")
+
+    return {
+        "code_review": "本地规则发现代码质量或可读性存在可改进点。",
+        "text_analysis": "本地规则发现文本较短或信息密度有限，分析结论需要人工抽查。",
+        "content_extraction": "本地规则发现内容量有限，可能存在关键信息遗漏风险。",
+        "format_check": "本地规则发现格式规范或字段完整性可能存在异常。",
+        "category_tagging": "本地规则发现主题线索有限，分类标签可能存在不确定性。",
+        "custom": "本地规则发现自定义要求的命中证据有限。",
+    }.get(operation, "本地规则发现内容完整度、格式或任务匹配度存在不足。")
+
+
+def _fallback_modified_content(
+    *,
+    filename: str,
+    operation: str,
+    score: int,
+    comment: str,
+    operation_result: str,
+    content: str,
+) -> str:
+    if operation == "code_review":
+        return f"<!-- Code Review Result: {operation_result} Score: {score} -->\n{content}"
+
+    label = _fallback_operation_profile(operation)["label"]
+    excerpt = content.strip()
+    if len(excerpt) > 1200:
+        excerpt = f"{excerpt[:1200]}\n..."
+    return "\n".join([
+        f"# {label}结果",
+        "",
+        f"- 文件: {filename}",
+        f"- 结果值: {score}",
+        f"- 摘要: {comment}",
+        f"- 结果: {operation_result}",
+        "",
+        "## 原文摘录",
+        excerpt or "原文件没有可读取的文本内容。",
+        "",
+    ])

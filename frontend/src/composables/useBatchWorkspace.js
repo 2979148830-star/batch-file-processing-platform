@@ -25,7 +25,7 @@ export function useBatchWorkspace() {
   const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000'
   const RULE_FILE_ACCEPT = '.pdf,.doc,.docx,.md,.markdown,.txt,.rtf,.csv,.json,.yaml,.yml'
   const CUSTOM_PROVIDER_VALUE = 'Custom Provider'
-  const DEFAULT_CUSTOM_INSTRUCTION = '先识别文件类型，再按你的批处理逻辑逐份处理，输出分数、评语和可下载的处理结果。支持文字或文件描述，文件可上传多个。'
+  const DEFAULT_CUSTOM_INSTRUCTION = '先识别文件类型，再按所选批处理操作逐份处理，输出结果值、简要说明和可下载的处理结果。支持文字或文件描述，文件可上传多个。'
 
   function providerOption({
     value,
@@ -221,13 +221,184 @@ export function useBatchWorkspace() {
   }
 
   const DEFAULT_OPERATION_OPTIONS = [
+    operationOption('code_review'),
     operationOption('text_analysis'),
     operationOption('content_extraction'),
-    operationOption('code_review'),
     operationOption('format_check'),
     operationOption('category_tagging'),
     operationOption('custom')
   ]
+
+  const OPERATION_DISPLAY_META = {
+    code_review: {
+      scoreLabel: '分数',
+      resultLabel: '评语 / 批改结果',
+      resultFallback: '暂无批改结果',
+      processPlaceholder: 'AI 完成代码批改并写入输出文件后，会在这里展示批改复盘：如何评分、问题点、修改建议和文件改动。',
+      scoreLineLabel: '评分结果',
+      basisLabel: '给分依据',
+      issueLabel: '扣分原因',
+      outputLabel: '文件改动',
+      processRecordLabel: '批改复盘'
+    },
+    text_analysis: {
+      scoreLabel: '分析质量',
+      resultLabel: '摘要 / 分析结果',
+      resultFallback: '暂无分析结果',
+      processPlaceholder: 'AI 完成文本分析后，会在这里展示分析复盘：主题识别、关键内容、主要结论和输出说明。',
+      scoreLineLabel: '分析完成度',
+      basisLabel: '分析依据',
+      issueLabel: '发现的问题',
+      outputLabel: '输出说明',
+      processRecordLabel: '分析复盘'
+    },
+    content_extraction: {
+      scoreLabel: '提取完整度',
+      resultLabel: '提取结果',
+      resultFallback: '暂无提取结果',
+      processPlaceholder: 'AI 完成内容提取后，会在这里展示提取复盘：提取范围、关键字段、遗漏风险和输出说明。',
+      scoreLineLabel: '提取完整度',
+      basisLabel: '提取依据',
+      issueLabel: '遗漏风险',
+      outputLabel: '输出说明',
+      processRecordLabel: '提取复盘'
+    },
+    format_check: {
+      scoreLabel: '规范度',
+      resultLabel: '检查结果',
+      resultFallback: '暂无检查结果',
+      processPlaceholder: 'AI 完成格式检查后，会在这里展示检查复盘：命中规则、异常项、规范性结论和输出说明。',
+      scoreLineLabel: '格式规范度',
+      basisLabel: '检查依据',
+      issueLabel: '异常项',
+      outputLabel: '输出说明',
+      processRecordLabel: '检查复盘'
+    },
+    category_tagging: {
+      scoreLabel: '置信度',
+      resultLabel: '分类 / 标签',
+      resultFallback: '暂无分类结果',
+      processPlaceholder: 'AI 完成分类标签后，会在这里展示分类复盘：分类依据、标签结果、置信度和输出说明。',
+      scoreLineLabel: '分类置信度',
+      basisLabel: '分类依据',
+      issueLabel: '不确定因素',
+      outputLabel: '输出说明',
+      processRecordLabel: '分类复盘'
+    },
+    custom: {
+      scoreLabel: '完成度',
+      resultLabel: '处理结果',
+      resultFallback: '暂无处理结果',
+      processPlaceholder: 'AI 完成自定义处理后，会在这里展示处理复盘：规则命中、主要证据、处理结论和输出说明。',
+      scoreLineLabel: '完成度',
+      basisLabel: '处理依据',
+      issueLabel: '注意事项',
+      outputLabel: '输出说明',
+      processRecordLabel: '处理复盘'
+    }
+  }
+
+  const LEGACY_PROCESS_REPLACEMENTS = {
+    text_analysis: [
+      ['评分结果', '分析完成度'],
+      ['最终分数', '分析完成度'],
+      ['给分依据', '分析依据'],
+      ['扣分原因', '文本不足'],
+      ['操作复盘', '主要发现'],
+      ['文件改动', '输出说明'],
+      ['批改复盘', '分析复盘'],
+      ['批改结果', '分析结果'],
+      ['AI 给出的分析完成度为', 'AI 给出的分析完成度为'],
+      ['无扣分', '未发现明显文本不足'],
+      ['具体代码或标记变化', '具体输出内容']
+    ],
+    content_extraction: [
+      ['评分结果', '提取完整度'],
+      ['最终分数', '提取完整度'],
+      ['给分依据', '提取依据'],
+      ['扣分原因', '遗漏风险'],
+      ['操作复盘', '字段与事实提取'],
+      ['文件改动', '输出说明'],
+      ['批改复盘', '提取复盘'],
+      ['批改结果', '提取结果'],
+      ['无扣分', '未发现明显遗漏风险'],
+      ['具体代码或标记变化', '具体输出内容']
+    ],
+    format_check: [
+      ['评分结果', '格式规范度'],
+      ['最终分数', '格式规范度'],
+      ['给分依据', '检查依据'],
+      ['扣分原因', '异常项'],
+      ['操作复盘', '命中规则与检查结论'],
+      ['文件改动', '修正建议 / 输出说明'],
+      ['批改复盘', '检查复盘'],
+      ['批改结果', '检查结果'],
+      ['无扣分', '未发现明显格式异常'],
+      ['具体代码或标记变化', '具体输出内容']
+    ],
+    category_tagging: [
+      ['评分结果', '分类置信度'],
+      ['最终分数', '分类置信度'],
+      ['给分依据', '分类依据'],
+      ['扣分原因', '不确定因素'],
+      ['操作复盘', '分类与标签结果'],
+      ['文件改动', '输出说明'],
+      ['批改复盘', '分类复盘'],
+      ['批改结果', '分类结果'],
+      ['无扣分', '未发现明显不确定因素'],
+      ['具体代码或标记变化', '具体输出内容']
+    ],
+    custom: [
+      ['评分结果', '完成度'],
+      ['最终分数', '完成度'],
+      ['给分依据', '处理依据'],
+      ['扣分原因', '注意事项'],
+      ['操作复盘', '处理结论'],
+      ['文件改动', '输出说明'],
+      ['批改复盘', '处理复盘'],
+      ['批改结果', '处理结果'],
+      ['无扣分', '未发现明显注意事项'],
+      ['具体代码或标记变化', '具体输出内容']
+    ]
+  }
+
+  const RESULT_PROCESS_PROFILES = {
+    text_analysis: {
+      scopeLabel: '分析范围',
+      resultLabel: '主题与主要发现',
+      issueLabel: '文本不足',
+      outputLabel: '输出说明',
+      valueName: '分析完成度'
+    },
+    content_extraction: {
+      scopeLabel: '提取范围',
+      resultLabel: '字段与事实提取',
+      issueLabel: '遗漏风险',
+      outputLabel: '输出说明',
+      valueName: '提取完整度'
+    },
+    format_check: {
+      scopeLabel: '检查范围',
+      resultLabel: '命中规则与检查结论',
+      issueLabel: '异常项',
+      outputLabel: '修正建议 / 输出说明',
+      valueName: '格式规范度'
+    },
+    category_tagging: {
+      scopeLabel: '分类范围',
+      resultLabel: '分类与标签结果',
+      issueLabel: '不确定因素',
+      outputLabel: '输出说明',
+      valueName: '分类置信度'
+    },
+    custom: {
+      scopeLabel: '处理范围',
+      resultLabel: '处理结论',
+      issueLabel: '注意事项',
+      outputLabel: '输出说明',
+      valueName: '完成度'
+    }
+  }
 
   const DEFAULT_AI_CONFIG = {
     provider: 'DeepSeek',
@@ -267,7 +438,7 @@ export function useBatchWorkspace() {
   const aiStyleOptions = ref([...DEFAULT_AI_STYLE_OPTIONS])
   const operationOptions = ref([...DEFAULT_OPERATION_OPTIONS])
 
-  const operation = ref('text_analysis')
+  const operation = ref('code_review')
   const customInstruction = ref(DEFAULT_CUSTOM_INSTRUCTION)
   const aiConfig = reactive({ ...DEFAULT_AI_CONFIG })
 
@@ -277,11 +448,11 @@ export function useBatchWorkspace() {
 
   const navGroups = [
     {
-      title: '批改流程',
+      title: '处理流程',
       items: [
         { label: '工作台总览', desc: '数据与入口', icon: Home, target: 'overview' },
         { label: '上传作业', desc: '文件 / 文件夹', icon: CloudUpload, target: 'upload' },
-        { label: '批改规则', desc: '处理逻辑', icon: SlidersHorizontal, target: 'rules' },
+        { label: '处理规则', desc: '处理逻辑', icon: SlidersHorizontal, target: 'rules' },
         { label: 'AI 接口', desc: '模型与密钥', icon: Bot, target: 'ai-config' }
       ]
     },
@@ -289,8 +460,8 @@ export function useBatchWorkspace() {
       title: '任务跟踪',
       items: [
         { label: '任务队列', desc: '历史与进度', icon: ClipboardCheck, target: 'tasks' },
-        { label: 'AI 工作流', desc: '逐份批改', icon: Sparkles, target: 'ai-work' },
-        { label: '批改结果', desc: '分数与评语', icon: FileCheck2, target: 'results' },
+        { label: 'AI 工作流', desc: '逐份处理', icon: Sparkles, target: 'ai-work' },
+        { label: '处理结果', desc: '结果与输出', icon: FileCheck2, target: 'results' },
         { label: '报告导出', desc: 'ZIP / PDF', icon: Download, target: 'results' }
       ]
     }
@@ -298,9 +469,9 @@ export function useBatchWorkspace() {
 
   const workflowSteps = [
     { label: '上传作业', desc: '批量导入学生文件', icon: CloudUpload, target: 'upload' },
-    { label: '填写规则', desc: '指定批改逻辑', icon: SlidersHorizontal, target: 'rules' },
+    { label: '填写规则', desc: '指定处理逻辑', icon: SlidersHorizontal, target: 'rules' },
     { label: '配置 AI', desc: '选择接口并测试', icon: Bot, target: 'ai-config' },
-    { label: '查看结果', desc: '跟踪批改与导出', icon: FileCheck2, target: 'ai-work' }
+    { label: '查看结果', desc: '跟踪处理与导出', icon: FileCheck2, target: 'ai-work' }
   ]
 
   const uploadTypes = [
@@ -309,6 +480,19 @@ export function useBatchWorkspace() {
     { key: 'zip', label: 'ZIP 压缩包', icon: FileArchive },
     { key: 'folder', label: '文件夹', icon: FolderOpen }
   ]
+
+  const uploadModeHint = computed(() => {
+    if (selectedUploadType.value === 'folder') {
+      return '选择文件夹时只能确认文件夹，系统会自动导入其中的文件并保留目录结构。'
+    }
+    if (selectedUploadType.value === 'zip') {
+      return 'ZIP 模式会优先显示压缩包；如需上传其他文档或代码，请切换到单个文件或多文件。'
+    }
+    if (selectedUploadType.value === 'single') {
+      return '支持代码、文本、表格、文档等常见文件类型。'
+    }
+    return '支持代码、文本、表格、文档、压缩包等常见文件类型。'
+  })
 
   const helpGuideSteps = [
     {
@@ -341,7 +525,7 @@ export function useBatchWorkspace() {
     {
       label: '第四步',
       title: '查看结果并导出',
-      detail: '任务运行后可以看进度、暂停或继续；完成后检查每个文件的评语、分数和输出文件，再下载 ZIP、JSON、HTML 或 PDF 报告。',
+      detail: '任务运行后可以看进度、暂停或继续；完成后按操作类型检查每个文件的结果值、说明和输出文件，再下载 ZIP、JSON、HTML 或 PDF 报告。',
       icon: Download,
       tone: 'amber',
       image: '/assets/help-step-4.png',
@@ -351,7 +535,7 @@ export function useBatchWorkspace() {
 
   const helpTips = [
     'API Key 只在本次任务运行时使用，不会写进本地报告。',
-    '批改规则越具体，AI 输出越稳定；建议写明评分维度和扣分项。',
+    '处理规则越具体，AI 输出越稳定；代码批改可写评分维度，其他任务可写输出字段和判断标准。',
     '批量任务运行中可以先观察 AI 工作流，发现规则不合适时暂停后调整。',
     '下载全部结果会把处理后的文件和报告打包成 ZIP。'
   ]
@@ -796,7 +980,7 @@ export function useBatchWorkspace() {
       return {
         tone: 'idle',
         label: '等待任务',
-        detail: '提交任务后会显示当前正在批改的份数。'
+        detail: '提交任务后会显示当前正在处理的份数。'
       }
     }
 
@@ -828,7 +1012,7 @@ export function useBatchWorkspace() {
       return {
         tone: 'paused',
         label: `已暂停，已处理 ${finished} 份 / 共 ${total} 份`,
-        detail: task.message || '点击继续批改后会从暂停点接着执行。'
+        detail: task.message || '点击继续处理后会从暂停点接着执行。'
       }
     }
 
@@ -915,6 +1099,35 @@ export function useBatchWorkspace() {
     return task?.operation_label || operationLabel(task?.operation)
   }
 
+  function operationDisplayMeta(value) {
+    return OPERATION_DISPLAY_META[value] || OPERATION_DISPLAY_META.custom
+  }
+
+  function taskOperationValue(task = currentTask.value) {
+    return task?.operation || operation.value
+  }
+
+  function resultScoreHeader(task = currentTask.value) {
+    return operationDisplayMeta(taskOperationValue(task)).scoreLabel
+  }
+
+  function resultSummaryHeader(task = currentTask.value) {
+    return operationDisplayMeta(taskOperationValue(task)).resultLabel
+  }
+
+  function resultDisplayText(item, task = currentTask.value) {
+    const meta = operationDisplayMeta(taskOperationValue(task))
+    if (item?.error) return item.error
+    if (taskOperationValue(task) === 'code_review') {
+      return item?.comment || item?.operation_result || meta.resultFallback
+    }
+    return item?.operation_result || item?.comment || meta.resultFallback
+  }
+
+  function aiProcessPlaceholder(task = currentTask.value) {
+    return operationDisplayMeta(taskOperationValue(task)).processPlaceholder
+  }
+
   function displayTaskName(task) {
     return task ? friendlyTaskName(task, taskNameIndex.value) : '等待创建'
   }
@@ -950,7 +1163,19 @@ export function useBatchWorkspace() {
     return detail.includes('评分结果')
       || detail.includes('给分依据')
       || detail.includes('扣分原因')
+      || detail.includes('分析完成度')
+      || detail.includes('分析依据')
+      || detail.includes('主要发现')
+      || detail.includes('提取完整度')
+      || detail.includes('提取依据')
+      || detail.includes('格式规范度')
+      || detail.includes('检查依据')
+      || detail.includes('异常项')
+      || detail.includes('分类置信度')
+      || detail.includes('分类依据')
+      || detail.includes('标签结果')
       || detail.includes('文件改动')
+      || detail.includes('输出说明')
       || detail.includes('如何做出评分')
       || detail.includes('输出记录')
   }
@@ -970,7 +1195,15 @@ export function useBatchWorkspace() {
       || detail.includes('判分依据')
       || detail.includes('给分依据')
       || detail.includes('扣分原因')
+      || detail.includes('分析依据')
+      || detail.includes('提取依据')
+      || detail.includes('检查依据')
+      || detail.includes('分类依据')
+      || detail.includes('主要发现')
+      || detail.includes('异常项')
+      || detail.includes('标签结果')
       || detail.includes('文件改动')
+      || detail.includes('输出说明')
       || detail.includes('主要证据')
       || (detail.length >= 180 && (detail.includes('识别') || detail.includes('检查') || detail.includes('结论')))
   }
@@ -1010,9 +1243,10 @@ export function useBatchWorkspace() {
 
   function normalizeThinkingEvent(event, task) {
     if (!event?.file_path || isDetailedThinkingEvent(event)) {
+      const detail = sanitizeProcessText(event?.detail || '')
       return {
         ...event,
-        detail: sanitizeProcessText(event?.detail || '')
+        detail: operationSpecificProcessDetail(detail, task)
       }
     }
 
@@ -1030,12 +1264,31 @@ export function useBatchWorkspace() {
   function displayThinkingDetail(event, task) {
     const detail = sanitizeProcessText(event?.detail || '').trim()
     if (isDetailedThinkingEvent(event) && detail) {
-      return detail
+      return operationSpecificProcessDetail(detail, task)
     }
     if (event?.file_path) {
       return buildThinkingSummary(event.file_path, task)
     }
     return detail || 'AI 已完成该文件的处理，但暂未返回可展示的处理复盘记录。'
+  }
+
+  function operationSpecificProcessDetail(detail, task) {
+    const operationValue = taskOperationValue(task)
+    if (operationValue === 'code_review' || !looksLikeLegacyCodeReviewDetail(detail)) {
+      return detail
+    }
+
+    const replacements = LEGACY_PROCESS_REPLACEMENTS[operationValue] || LEGACY_PROCESS_REPLACEMENTS.custom
+    return replacements.reduce((text, [from, to]) => text.replaceAll(from, to), detail)
+  }
+
+  function looksLikeLegacyCodeReviewDetail(detail) {
+    const text = String(detail || '')
+    return text.includes('给分依据')
+      || text.includes('扣分原因')
+      || text.includes('文件改动')
+      || text.includes('批改复盘')
+      || text.includes('批改结果')
   }
 
   function displayEventDetail(event) {
@@ -1092,20 +1345,49 @@ export function useBatchWorkspace() {
 
   function buildResultProcessDetail(item, task) {
     const scoreText = item.score ?? '未给出'
-    const basis = item.comment || item.operation_result || item.error || '该文件已完成处理，但历史记录里没有保留更详细的给分说明。'
-    const deduction = item.score === 100
-      ? '无扣分。'
-      : (item.comment || item.error || '历史记录里没有保留单独的扣分说明，请以评语和输出文件为准。')
+    const operationValue = taskOperationValue(task)
+    const meta = operationDisplayMeta(operationValue)
+    const resultText = resultDisplayText(item, task)
+    const basis = item.comment || item.operation_result || item.error || `该文件已完成处理，但历史记录里没有保留更详细的${meta.basisLabel}。`
+    const issueText = item.score === 100
+      ? defaultNoIssueText(operationValue)
+      : (item.comment || item.error || `历史记录里没有保留单独的${meta.issueLabel}，请以处理结果和输出文件为准。`)
     const output = item.output_path || '未生成输出文件'
+
+    if (operationValue !== 'code_review') {
+      const profile = RESULT_PROCESS_PROFILES[operationValue] || RESULT_PROCESS_PROFILES.custom
+      return [
+        `1. 文件识别: 当前处理对象为 ${item.relative_path}，按「${taskRuleLabel(task)}」任务处理。`,
+        `2. ${profile.scopeLabel}: 已读取文件内容，并按当前操作类型整理可展示的处理结论。`,
+        `3. ${meta.scoreLineLabel}: AI 给出的${profile.valueName}为 ${scoreText}。`,
+        `4. ${meta.basisLabel}: ${basis}`,
+        `5. ${profile.resultLabel}: ${resultText}`,
+        `6. ${profile.issueLabel}: ${issueText}`,
+        `7. ${profile.outputLabel}: 已生成处理后的输出文件 ${output}，具体内容以输出文件为准。`,
+        `8. 输出记录: 结果已同步到文件处理结果和下载内容。`
+      ].join('\n')
+    }
 
     return [
       `1. 文件识别: 当前处理对象为 ${item.relative_path}，按「${taskRuleLabel(task)}」任务处理。`,
-      `2. 评分结果: AI 给出的最终分数为 ${scoreText}。`,
-      `3. 给分依据: ${basis}`,
-      `4. 扣分原因: ${deduction}`,
-      `5. 文件改动: 已生成处理后的输出文件 ${output}；具体代码或标记变化以输出文件为准。`,
-      `6. 输出记录: 结果已同步到文件处理结果和下载内容。`
+      `2. ${meta.scoreLineLabel}: AI 给出的结果值为 ${scoreText}。`,
+      `3. ${meta.basisLabel}: ${basis}`,
+      `4. ${meta.issueLabel}: ${issueText}`,
+      `5. ${meta.processRecordLabel}: ${resultText}`,
+      `6. ${meta.outputLabel}: 已生成处理后的输出文件 ${output}，具体内容以输出文件为准。`,
+      `7. 输出记录: 结果已同步到文件处理结果和下载内容。`
     ].join('\n')
+  }
+
+  function defaultNoIssueText(operationValue) {
+    return {
+      code_review: '未发现明显扣分点。',
+      text_analysis: '未发现明显文本分析遗漏。',
+      content_extraction: '未发现明显遗漏风险。',
+      format_check: '未发现明显格式异常。',
+      category_tagging: '未发现明显不确定因素。',
+      custom: '未发现明显注意事项。'
+    }[operationValue] || '未发现明显问题。'
   }
 
   function sanitizeProcessText(value) {
@@ -1126,7 +1408,7 @@ export function useBatchWorkspace() {
     const text = String(value || '')
     return text.includes('下一步会把')
       || text.includes('将基于可直接读取的文本内容处理')
-      || text.includes('先理解文本结构与主要内容，再输出摘要、评分和改进建议')
+      || text.includes('先理解文本结构与主要内容，再输出摘要、关键发现和分析结论')
   }
 
   function buildThinkingSummary(filePath, task) {
@@ -1134,27 +1416,28 @@ export function useBatchWorkspace() {
     const rule = task?.operation_label || operationLabel(operationValue)
     const file = splitFilePath(filePath)
     const focus = {
-      text_analysis: '先梳理文本结构、主题和关键内容，再形成摘要、评分和改进建议。',
+      text_analysis: '先梳理文本结构、主题和关键内容，再形成摘要、主要发现和分析结论。',
       content_extraction: '先定位文本中的实体、事实、数字和关键结论，再提取成清晰结果。',
       code_review: '先理解代码文件职责和上下文，再检查正确性、关键逻辑、可读性与潜在问题。',
       format_check: '先核对格式规范、字段完整性和异常内容，再输出格式检查结论。',
       category_tagging: '先判断文本主题、类型和关键特征，再给出分类与标签。',
       custom: '先按自定义批处理逻辑识别目标和处理要求，再组织结构化输出。'
-    }[operation] || '先判断文件类型和处理目标，再按当前规则组织输出结果。'
+    }[operationValue] || '先判断文件类型和处理目标，再按当前规则组织输出结果。'
     const checkpoints = {
-      text_analysis: '重点核对主题覆盖、信息完整度、表达质量和评分依据。',
+      text_analysis: '重点核对主题覆盖、信息完整度、关键观点和分析依据。',
       content_extraction: '重点核对关键信息是否完整、字段是否准确，以及是否遗漏重要事实。',
       code_review: '重点核对实现是否符合题意、是否存在 bug、是否遗漏边界情况和扣分点。',
       format_check: '重点核对字段格式、空值异常、命名一致性和明显脏数据。',
       category_tagging: '重点核对分类依据是否清晰、标签是否贴合内容，以及结果是否便于筛选。',
       custom: '重点核对自定义规则是否命中、证据是否充分，以及输出是否符合要求。'
-    }[operation] || '重点核对当前规则命中情况、主要证据和最终输出要求。'
+    }[operationValue] || '重点核对当前规则命中情况、主要证据和最终输出要求。'
+    const meta = operationDisplayMeta(operationValue)
 
     return [
       `1. 文件识别：当前处理文件是「${file.name}」，按「${rule}」规则进入 AI 处理。`,
       `2. 处理目标：${focus}`,
       `3. 检查重点：${checkpoints}`,
-      '4. 处理记录：AI 完成评分或改动后，会在这里复盘分数如何得出、扣分原因、处理结果和文件改动；不展示模型内部隐藏推理。'
+      `4. 处理记录：AI 完成后，会在这里复盘${meta.basisLabel}、${meta.issueLabel}、${meta.processRecordLabel}和${meta.outputLabel}；不展示模型内部隐藏推理。`
     ].join('\n')
   }
 
@@ -1234,15 +1517,68 @@ export function useBatchWorkspace() {
     return fallback
   }
 
-  function triggerUpload(type) {
-    selectedUploadType.value = type
-    if (type === 'folder') {
-      folderInput.value?.click()
-    } else {
-      fileInput.value.multiple = type !== 'single'
-      fileInput.value.accept = type === 'zip' ? '.zip,application/zip' : ''
-      fileInput.value?.click()
+  function selectUploadType(type) {
+    selectedUploadType.value = uploadTypes.some((item) => item.key === type) ? type : 'multiple'
+  }
+
+  function triggerUpload(type = selectedUploadType.value) {
+    selectUploadType(type)
+    if (!fileInput.value) return
+    const fileMode = selectedUploadType.value === 'folder' ? 'multiple' : selectedUploadType.value
+    fileInput.value.multiple = fileMode !== 'single'
+    fileInput.value.accept = fileMode === 'zip' ? '.zip,application/zip,application/x-zip-compressed' : ''
+    fileInput.value.click()
+  }
+
+  async function triggerFolderUpload() {
+    selectUploadType('folder')
+    if (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function') {
+      try {
+        const directoryHandle = await window.showDirectoryPicker({ mode: 'read' })
+        const files = await readDirectoryHandleFiles(directoryHandle)
+        appendSelectedFiles(files)
+        return
+      } catch (error) {
+        if (error?.name === 'AbortError') return
+        errorMessage.value = humanizeError(error, '读取文件夹失败，请重试或改用拖拽上传。')
+        return
+      }
     }
+    folderInput.value?.click()
+  }
+
+  async function readDirectoryHandleFiles(directoryHandle) {
+    const rootName = directoryHandle.name || 'folder'
+    const files = []
+
+    async function walk(handle, parentPath) {
+      for await (const [name, child] of handle.entries()) {
+        const relativePath = parentPath ? `${parentPath}/${name}` : name
+        if (child.kind === 'file') {
+          const file = await child.getFile()
+          files.push({
+            file,
+            path: `${rootName}/${relativePath}`,
+            size: file.size
+          })
+        } else if (child.kind === 'directory') {
+          await walk(child, relativePath)
+        }
+      }
+    }
+
+    await walk(directoryHandle, '')
+    return files
+  }
+
+  function appendSelectedFiles(incoming) {
+    const normalized = incoming.filter((item) => item?.file)
+    if (!normalized.length) return
+    const existing = new Set(selectedFiles.value.map((item) => `${item.path}:${item.size}`))
+    selectedFiles.value = [
+      ...selectedFiles.value,
+      ...normalized.filter((item) => !existing.has(`${item.path}:${item.size}`))
+    ]
   }
 
   function addFiles(fileList) {
@@ -1251,11 +1587,7 @@ export function useBatchWorkspace() {
       path: file.webkitRelativePath || file.name,
       size: file.size
     }))
-    const existing = new Set(selectedFiles.value.map((item) => `${item.path}:${item.size}`))
-    selectedFiles.value = [
-      ...selectedFiles.value,
-      ...incoming.filter((item) => !existing.has(`${item.path}:${item.size}`))
-    ]
+    appendSelectedFiles(incoming)
   }
 
   function handleFileChange(event) {
@@ -1721,9 +2053,9 @@ export function useBatchWorkspace() {
 
   function reprocessButtonText(item) {
     if (isResultActionPending(item?.id)) return '提交中'
-    if (item?.reprocess_requested) return '等待重批'
-    if (taskIsBusy() && resultHasExistingWork(item)) return '完成后重批'
-    return '重新批改'
+    if (item?.reprocess_requested) return '等待重处理'
+    if (taskIsBusy() && resultHasExistingWork(item)) return '完成后重处理'
+    return '重新处理'
   }
 
   async function reprocessResult(item) {
@@ -1733,7 +2065,7 @@ export function useBatchWorkspace() {
     try {
       taskConfig = buildCurrentTaskConfigPayload()
     } catch (error) {
-      errorMessage.value = humanizeError(error, '重新批改前的配置校验失败')
+      errorMessage.value = humanizeError(error, '重新处理前的配置校验失败')
       return
     }
 
@@ -1747,12 +2079,12 @@ export function useBatchWorkspace() {
       })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error(payload.detail || `重新批改失败: ${response.status}`)
+        throw new Error(payload.detail || `重新处理失败: ${response.status}`)
       }
       currentTask.value = payload
       await loadTaskHistory()
     } catch (error) {
-      errorMessage.value = humanizeError(error, '重新批改失败')
+      errorMessage.value = humanizeError(error, '重新处理失败')
     } finally {
       resultActionState[item.id] = false
     }
@@ -1761,7 +2093,7 @@ export function useBatchWorkspace() {
   async function clearResult(item) {
     if (!currentTask.value || !item?.id || isResultActionPending(item.id)) return
 
-    const confirmed = window.confirm(`确定删除「${splitFilePath(item.relative_path).name}」的处理结果吗？输出文件、分数和评语会被清空，但原始文件会保留。`)
+    const confirmed = window.confirm(`确定删除「${splitFilePath(item.relative_path).name}」的处理结果吗？输出文件、结果值和处理说明会被清空，但原始文件会保留。`)
     if (!confirmed) return
 
     resultActionState[item.id] = true
@@ -1876,6 +2208,7 @@ export function useBatchWorkspace() {
     navGroups,
     workflowSteps,
     uploadTypes,
+    uploadModeHint,
     helpGuideSteps,
     helpTips,
     chinaApiDocs,
@@ -1910,6 +2243,10 @@ export function useBatchWorkspace() {
     statusText,
     statusTone,
     taskRuleLabel,
+    resultScoreHeader,
+    resultSummaryHeader,
+    resultDisplayText,
+    aiProcessPlaceholder,
     displayTaskName,
     eventPhaseLabel,
     displayThinkingTitle,
@@ -1918,7 +2255,9 @@ export function useBatchWorkspace() {
     splitFilePath,
     outputDisplayName,
     outputDisplayParent,
+    selectUploadType,
     triggerUpload,
+    triggerFolderUpload,
     handleFileChange,
     removeFile,
     clearFiles,
