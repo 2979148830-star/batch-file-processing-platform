@@ -1,26 +1,67 @@
 # 批处理文件平台
 
-一个面向学习、作业、文档和代码批量处理的 AI 文件处理平台。项目支持上传单文件、多文件、文件夹和 ZIP 压缩包，按自定义规则调用 AI 模型逐个处理文件，并导出处理结果和报告。
+一个面向学习、作业、文档和代码场景的 AI 批量文件处理平台。它可以一次上传多个文件、文件夹或 ZIP 压缩包，按照你写好的处理规则调用 AI 模型逐个处理，并生成可下载的结果文件和报告。
 
-![项目预览](./frontend-preview.png)
+默认支持 DeepSeek，也可以接入 OpenAI 兼容接口、Claude、Azure OpenAI 或自定义模型服务。适合用来做作业批改、代码检查、文本分析、信息提取、分类打标和批量报告生成。
 
-## 这个项目能做什么
+![首页预览](./docs/images/home.png)
 
-- 批量上传文件：支持单文件、多文件、文件夹、ZIP 压缩包。
-- 自定义处理规则：支持文本分析、内容提取、代码批改、格式检查、分类标签和自定义操作。
-- 接入多种 AI 服务：默认 DeepSeek，也支持 OpenAI 兼容接口、Anthropic Messages、Azure OpenAI 和自定义供应商。
-- 可上传规则文件：批处理逻辑可以写在文本框里，也可以上传 PDF、Word、Markdown、TXT 等规则文件。
-- 任务进度可视化：展示文件总数、处理进度、成功/失败状态、AI 工作事件和每个文件的处理结果。
-- 结果可下载：支持下载单个处理结果、全部结果 ZIP，以及 JSON / HTML / PDF 报告。
-- API Key 不落盘：前端输入的 Key 只用于当前调用，不写入任务 JSON、报告或配置示例。
+## 项目亮点
 
-## 适合的场景
+- 多种上传方式：支持单文件、多文件、文件夹和 ZIP 压缩包。
+- 批量 AI 处理：同一套规则可以自动应用到多个文件，减少重复操作。
+- 处理规则灵活：内置文本分析、内容提取、代码批改、格式检查、分类标签和自定义操作。
+- 规则文件上传：支持把 PDF、Word、Markdown、TXT 等文件作为批处理逻辑一起发送给 AI。
+- 多模型接入：默认 DeepSeek `deepseek-v4-pro`，也可切换到其他国内外模型供应商或自定义接口。
+- 任务过程可视化：展示文件数量、任务状态、处理进度、AI 工作事件和每个文件的处理结果。
+- 多格式导出：支持单个结果下载，以及 ZIP、JSON、HTML、PDF 报告导出。
+- API Key 不落盘：前端填写的 Key 只用于当前请求，不写入任务文件、报告或配置示例。
 
-- 批量分析文章、笔记、问卷、作业或文档。
-- 批量提取文本中的关键信息。
-- 批量检查代码文件，生成评分、评语和修改建议。
-- 给多个文件统一打标签、分类或生成报告。
-- 学生作品集、课程设计、AI 应用 demo 或小型定制项目起点。
+## 界面预览
+
+### 工作台总览
+
+首页把上传文件、处理规则、AI 配置、任务统计和结果区域放在同一个工作台里，适合快速完成一次批处理任务。
+
+![工作台总览](./docs/images/home.png)
+
+### 上传文件
+
+支持拖拽上传，也可以手动选择文件或文件夹。适合批量导入代码、文档、表格、压缩包等材料。
+
+![上传文件](./docs/images/upload.png)
+
+### 处理规则
+
+可以选择预设的批处理操作，也可以写自定义说明，必要时还能上传一份规则文件作为 AI 的参考。
+
+![处理规则](./docs/images/rules.png)
+
+### AI 配置
+
+内置多种模型供应商入口，默认使用 DeepSeek。填写 API URL、模型名和 API Key 后，可以先测试连通性，再提交任务。
+
+![AI 配置](./docs/images/ai-config.png)
+
+### 结果导出
+
+任务完成后可以查看每个文件的状态、分数、评语和输出路径，并导出 ZIP、JSON、HTML 或 PDF 报告。
+
+![结果导出](./docs/images/results.png)
+
+### 帮助页面
+
+帮助页把一次批处理拆成上传文件、填写规则、配置 AI、查看结果四个步骤，方便第一次使用时快速上手。
+
+![帮助页面](./docs/images/help.png)
+
+## 适合场景
+
+- 学生作业、课程设计、实验报告或文档材料的批量分析。
+- 多份代码文件的批改、评分、问题检查和修改建议生成。
+- 多个文本文件的关键词提取、摘要生成、分类标签和结构化整理。
+- 问卷、笔记、文章、Markdown 文档或资料包的批量处理。
+- AI 应用 Demo、个人作品集、小型定制系统或本地工具项目。
 
 ## 技术栈
 
@@ -42,13 +83,13 @@
 
 ### Windows 一键启动
 
-推荐直接双击项目根目录：
+推荐直接双击项目根目录中的启动脚本：
 
 ```text
 一键启动应用.bat
 ```
 
-或者使用 PowerShell：
+也可以使用 PowerShell：
 
 ```powershell
 .\scripts\start_app.ps1
@@ -96,7 +137,7 @@ API URL: https://api.deepseek.com
 接口格式: OpenAI / Chat Completions
 ```
 
-也可以在页面里切换到其他提供商，或者选择“自定义配置”手动填写：
+也可以在页面中切换到其他提供商，或者选择“自定义配置”手动填写：
 
 - API URL
 - API Key
@@ -104,55 +145,57 @@ API URL: https://api.deepseek.com
 - 接口格式
 - 自定义请求头
 
-注意：实际调用线上 AI 模型需要填写有效 API Key。请不要把真实 Key 写入代码、README、截图或提交记录。
+注意：真实调用线上 AI 模型需要填写有效 API Key。请不要把真实 Key 写入代码、README、截图或提交记录。
 
 ## 使用流程
 
-1. 进入首页，选择要处理的文件、文件夹或 ZIP。
-2. 选择批处理操作，比如“文本分析”“内容提取”“代码批改”等。
-3. 在“自定义批处理逻辑”里写清楚规则。
-4. 可选：上传批处理逻辑文件，让 AI 同时参考规则文档。
-5. 在 AI 配置区选择供应商，填写 API URL、模型和 API Key。
+1. 进入首页，选择需要处理的单文件、多文件、文件夹或 ZIP。
+2. 选择批处理操作，例如文本分析、内容提取、代码批改、格式检查或分类标签。
+3. 在自定义批处理逻辑中写清楚处理要求、评分标准或输出格式。
+4. 可选：上传批处理规则文件，让 AI 同时参考规则文档。
+5. 在 AI 配置区选择供应商，填写 API URL、模型名和 API Key。
 6. 点击“测试连通性”确认接口可用。
-7. 点击“提交并开始处理”。
-8. 等待任务完成后，下载处理结果或报告。
+7. 点击“提交并开始处理”创建任务。
+8. 等待任务完成后，查看结果并导出报告。
 
 ## 项目结构
 
 ```text
 .
-├── frontend/
-│   ├── src/
-│   │   ├── App.vue
-│   │   ├── pages/
-│   │   │   ├── HomePage.vue
-│   │   │   ├── ApiDocsPage.vue
-│   │   │   └── HelpPage.vue
-│   │   ├── composables/
-│   │   │   └── useBatchWorkspace.js
-│   │   ├── context/
-│   │   │   └── batchWorkspace.js
-│   │   ├── main.js
-│   │   └── style.css
-│   └── package.json
-├── backend/
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── processor.py
-│   │   ├── ai_client.py
-│   │   ├── reports.py
-│   │   ├── models.py
-│   │   ├── security.py
-│   │   ├── settings.py
-│   │   └── task_store.py
-│   └── requirements.txt
-├── config/
-│   └── ai_config.example.json
-├── scripts/
-│   ├── start_app.ps1
-│   └── stop_app.ps1
-├── PROJECT_DOCUMENTATION.md
-└── README.md
+|-- frontend/
+|   |-- src/
+|   |   |-- App.vue
+|   |   |-- pages/
+|   |   |   |-- HomePage.vue
+|   |   |   |-- ApiDocsPage.vue
+|   |   |   `-- HelpPage.vue
+|   |   |-- composables/
+|   |   |   `-- useBatchWorkspace.js
+|   |   |-- context/
+|   |   |   `-- batchWorkspace.js
+|   |   |-- main.js
+|   |   `-- style.css
+|   `-- package.json
+|-- backend/
+|   |-- app/
+|   |   |-- main.py
+|   |   |-- processor.py
+|   |   |-- ai_client.py
+|   |   |-- reports.py
+|   |   |-- models.py
+|   |   |-- security.py
+|   |   |-- settings.py
+|   |   `-- task_store.py
+|   `-- requirements.txt
+|-- config/
+|   `-- ai_config.example.json
+|-- docs/
+|   `-- images/
+|-- scripts/
+|   |-- start_app.ps1
+|   `-- stop_app.ps1
+|-- PROJECT_DOCUMENTATION.md
+`-- README.md
 ```
 
 ## 主要接口
@@ -169,9 +212,9 @@ API URL: https://api.deepseek.com
 - `GET /api/tasks/{task_id}/download`：下载全部输出 ZIP。
 - `GET /api/tasks/{task_id}/report/{report_type}`：下载 JSON / HTML / PDF 报告。
 
-## GitHub 上传前建议
+## 上传到 GitHub 前建议
 
-上传前建议确认这些文件不要提交：
+提交前建议确认这些内容不要上传：
 
 - `frontend/node_modules/`
 - `frontend/dist/`
@@ -198,7 +241,7 @@ git status
 .\scripts\stop_app.ps1
 ```
 
-再重新启动。
+然后重新启动应用。
 
 ### 为什么测试连通性失败？
 
@@ -210,7 +253,7 @@ git status
 - 网络无法访问对应供应商。
 - 供应商账号余额、权限或区域限制。
 
-### 上传的 API Key 会保存吗？
+### 上传的 API Key 会被保存吗？
 
 不会。后端只在当前请求中使用 API Key，不会写入任务文件、报告或配置示例。
 
@@ -218,4 +261,4 @@ git status
 
 作者：[@希望-之火](https://space.bilibili.com/675307549)
 
-欢迎交流，也欢迎基于这个项目做批量文档处理、AI 批改、报告导出、私有部署等定制。
+这是一个学生个人项目，也欢迎交流、学习和二次开发。如果你想基于它做批量文档处理、AI 批改、报告导出或私有化部署，可以参考本项目继续扩展。
