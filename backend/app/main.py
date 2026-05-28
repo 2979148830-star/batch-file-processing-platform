@@ -254,7 +254,7 @@ async def create_task(
     rule_files: list[UploadFile] | None = File(default=None),
     rule_file: UploadFile | None = File(default=None),
     relative_paths: str = Form(default="[]"),
-    operation: str = Form(default="text_analysis"),
+    operation: str = Form(default="code_review"),
     custom_instruction: str = Form(default=""),
     scoring_standard: str = Form(default="{}"),
     ai_provider: str = Form(default="DeepSeek"),
@@ -347,11 +347,11 @@ async def pause_task(task_id: str) -> dict[str, Any]:
     def apply(summary: TaskSummary) -> None:
         summary.pause_requested = True
         summary.status = "paused"
-        summary.message = "已请求暂停批改，当前文件完成后会停在安全节点。"
+        summary.message = "已请求暂停处理，当前文件完成后会停在安全节点。"
         summary.work_events.append(
             TaskWorkEvent(
                 title="收到暂停请求",
-                detail="用户请求暂停批改。若 AI 正在处理当前文件，会在当前文件完成或到达下一个安全节点后暂停。",
+                detail="用户请求暂停处理。若 AI 正在处理当前文件，会在当前文件完成或到达下一个安全节点后暂停。",
                 status="paused",
                 phase="system",
             )
@@ -373,11 +373,11 @@ async def resume_task(task_id: str) -> dict[str, Any]:
     def apply(summary: TaskSummary) -> None:
         summary.pause_requested = False
         summary.status = "processing"
-        summary.message = "已请求继续批改。"
+        summary.message = "已请求继续处理。"
         summary.work_events.append(
             TaskWorkEvent(
                 title="收到继续请求",
-                detail="用户请求继续批改，后台会从暂停点接着执行。",
+                detail="用户请求继续处理，后台会从暂停点接着执行。",
                 status="running",
                 phase="system",
             )

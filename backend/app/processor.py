@@ -322,7 +322,7 @@ async def process_task(task_id: str, config: TaskConfig) -> None:
                     file_path=rel,
                 )
 
-            await _wait_if_paused(task_id, next_label=f"整理 {rel} 的批改结果")
+            await _wait_if_paused(task_id, next_label=f"整理 {rel} 的处理结果")
 
             if ai_payload is None:
                 failure_reason = ai_error or "AI 未返回可处理结果。"
@@ -391,7 +391,7 @@ async def process_task(task_id: str, config: TaskConfig) -> None:
             )
         finally:
             await _flush_results(task_id, results)
-            await _wait_if_paused(task_id, next_label="执行排队的重新批改")
+            await _wait_if_paused(task_id, next_label="执行排队的重新处理")
             await _run_pending_reprocesses(task_id)
 
     await _wait_if_paused(task_id, next_label="生成报告")
@@ -439,7 +439,7 @@ async def clear_task_file_result(task_id: str, file_id: str) -> None:
     if not task:
         raise ValueError("任务不存在。")
     if task.status in {"processing", "paused"} or task.pause_requested:
-        raise ValueError("任务批改进行中，暂不能删除单个结果。")
+        raise ValueError("任务处理进行中，暂不能删除单个结果。")
 
     result = next((item for item in task.results if item.id == file_id), None)
     if not result:
@@ -469,7 +469,7 @@ async def clear_task_file_result(task_id: str, file_id: str) -> None:
         lambda summary: _settle_task_after_result_changes(
             summary,
             task.results,
-            pending_message=f"已删除 {rel} 的处理结果，可重新批改。",
+            pending_message=f"已删除 {rel} 的处理结果，可重新处理。",
             complete_message="文件结果已更新。",
             failed_message="文件结果已更新，仍有失败文件。",
         ),
@@ -477,7 +477,7 @@ async def clear_task_file_result(task_id: str, file_id: str) -> None:
     await _append_work_event(
         task_id,
         title="文件结果已删除",
-        detail=f"已清空 {rel} 的分数、评语和输出文件，可重新批改该文件。",
+        detail=f"已清空 {rel} 的处理结果和输出文件，可重新处理该文件。",
         status="info",
         phase="system",
         file_path=rel,
@@ -502,7 +502,7 @@ async def request_reprocess_task_file_result(task_id: str, file_id: str, config:
     task_is_busy = task.status in {"processing", "paused"} or task.pause_requested
     if task_is_busy:
         if result.status == "queued" and result.score is None and not result.output_path and not result.error:
-            raise ValueError("该文件还未完成首次批改，暂不能加入重新批改队列。")
+            raise ValueError("该文件还未完成首次处理，暂不能加入重新处理队列。")
 
         async with _pending_reprocess_lock:
             queue = _pending_reprocess_requests.setdefault(task_id, [])
@@ -513,8 +513,8 @@ async def request_reprocess_task_file_result(task_id: str, file_id: str, config:
         await _flush_results(task_id, task.results)
         await _append_work_event(
             task_id,
-            title="已加入重新批改队列",
-            detail=f"{result.relative_path} 会在当前正在批改的文件完成后自动重新批改。",
+            title="已加入重新处理队列",
+            detail=f"{result.relative_path} 会在当前正在处理的文件完成后自动重新处理。",
             status="info",
             phase="system",
             file_path=result.relative_path,
@@ -532,7 +532,7 @@ async def reprocess_task_file_result(task_id: str, file_id: str, config: TaskCon
     if not task:
         raise ValueError("任务不存在。")
     if task.status in {"processing", "paused"} or task.pause_requested:
-        raise ValueError("任务批改进行中，暂不能立即重新批改单个文件，请加入重新批改队列。")
+        raise ValueError("任务处理进行中，暂不能立即重新处理单个文件，请加入重新处理队列。")
 
     result = next((item for item in task.results if item.id == file_id), None)
     if not result:
@@ -578,12 +578,12 @@ async def _run_pending_reprocesses(task_id: str) -> None:
             result.reprocess_requested = False
             result.status = "failed"
             result.error = str(exc)
-            result.comment = "排队重新批改失败"
+            result.comment = "排队重新处理失败"
             result.operation_result = str(exc)
             await _flush_results(task_id, task.results)
             await _append_work_event(
                 task_id,
-                title="排队重新批改失败",
+                title="排队重新处理失败",
                 detail=str(exc),
                 status="failed",
                 phase="system",
@@ -613,7 +613,7 @@ async def _execute_reprocess_file(
     except ValueError as exc:
         raise ValueError(str(exc)) from exc
     if not source_path.exists() or not source_path.is_file():
-        raise ValueError("源文件不存在，无法重新批改。")
+        raise ValueError("源文件不存在，无法重新处理。")
 
     if result.output_path:
         try:
@@ -637,15 +637,15 @@ async def _execute_reprocess_file(
         lambda summary: (
             setattr(summary, "status", "processing"),
             setattr(summary, "current_file", rel),
-            setattr(summary, "message", f"正在执行排队的重新批改: {rel}" if queued else f"正在重新批改: {rel}"),
+            setattr(summary, "message", f"正在执行排队的重新处理: {rel}" if queued else f"正在重新处理: {rel}"),
             setattr(summary, "completed_at", None),
             setattr(summary, "pause_requested", False if not queued else summary.pause_requested),
         ),
     )
     await _append_work_event(
         task_id,
-        title="开始排队重新批改文件" if queued else "开始重新批改文件",
-        detail=f"当前文件已完成，开始按队列重新批改 {rel}。" if queued else f"将使用当前页面配置重新批改 {rel}。",
+        title="开始排队重新处理文件" if queued else "开始重新处理文件",
+        detail=f"当前文件已完成，开始按队列重新处理 {rel}。" if queued else f"将使用当前页面配置重新处理 {rel}。",
         status="running",
         phase="execution",
         file_path=rel,
@@ -790,9 +790,9 @@ async def _execute_reprocess_file(
             lambda summary: _settle_task_after_result_changes(
                 summary,
                 results,
-                pending_message=f"已完成 {rel} 的重新批改，仍有文件待处理。",
-                complete_message="重新批改完成。",
-                failed_message="重新批改完成，但仍有失败文件。",
+                pending_message=f"已完成 {rel} 的重新处理，仍有文件待处理。",
+                complete_message="重新处理完成。",
+                failed_message="重新处理完成，但仍有失败文件。",
             ),
         )
     else:
@@ -802,14 +802,14 @@ async def _execute_reprocess_file(
                 _apply_result_stats(summary, results),
                 setattr(summary, "status", "processing"),
                 setattr(summary, "current_file", None),
-                setattr(summary, "message", f"已完成 {rel} 的排队重新批改，继续处理后续文件。"),
+                setattr(summary, "message", f"已完成 {rel} 的排队重新处理，继续处理后续文件。"),
             ),
         )
 
     await _append_work_event(
         task_id,
-        title="排队重新批改结束" if queued else "重新批改结束",
-        detail=f"{rel} 的排队重新批改已结束，接下来继续原批改队列。" if queued else f"{rel} 的重新批改已结束，结果和报告已刷新。",
+        title="排队重新处理结束" if queued else "重新处理结束",
+        detail=f"{rel} 的排队重新处理已结束，接下来继续原处理队列。" if queued else f"{rel} 的重新处理已结束，结果和报告已刷新。",
         status="completed" if result.status == "completed" else "failed",
         phase="system",
         file_path=rel,
@@ -858,12 +858,12 @@ async def _wait_if_paused(task_id: str, *, next_label: str) -> None:
                 task_id,
                 lambda item: (
                     setattr(item, "status", "paused"),
-                    setattr(item, "message", f"批改已暂停，将在继续后处理: {next_label}"),
+                    setattr(item, "message", f"处理已暂停，将在继续后处理: {next_label}"),
                 ),
             )
             await _append_work_event(
                 task_id,
-                title="批改已暂停",
+                title="处理已暂停",
                 detail=f"暂停点: {next_label}。当前 AI 请求不会被强制中断，任务会在安全节点停住。",
                 status="paused",
                 phase="system",
@@ -877,12 +877,12 @@ async def _wait_if_paused(task_id: str, *, next_label: str) -> None:
             task_id,
             lambda item: (
                 setattr(item, "status", "processing"),
-                setattr(item, "message", f"批改已继续，正在处理: {next_label}"),
+                setattr(item, "message", f"处理已继续，正在处理: {next_label}"),
             ),
         )
         await _append_work_event(
             task_id,
-            title="批改已继续",
+            title="处理已继续",
             detail=f"继续执行: {next_label}。",
             status="running",
             phase="system",
@@ -962,7 +962,7 @@ def _build_reasoning_summary(
     custom_instruction: str,
 ) -> str:
     operation_focus = {
-        "text_analysis": "先理解文本结构与主要内容，再输出摘要、评分和改进建议。",
+        "text_analysis": "先理解文本结构与主要内容，再输出摘要、关键发现和分析结论。",
         "content_extraction": "先定位文本中的实体、事实、数字和关键结论，再提取成清晰结果。",
         "code_review": "先检查代码结构、可读性和潜在问题，再给出评分、评语和修改结果。",
         "format_check": "先核对格式一致性、字段完整性和异常内容，再输出检查结论。",
@@ -1026,11 +1026,28 @@ def _build_ai_process_detail(
         "modifications",
     )
     if not score_basis:
-        score_basis = comment
+        score_basis = comment or _default_score_basis(operation)
     if not deduction_reasons:
-        deduction_reasons = "无扣分。" if score == 100 else comment
+        deduction_reasons = _default_issue_text(operation, score, comment)
     if not file_changes:
-        file_changes = _summarize_content_changes(original_content, modified_content)
+        file_changes = _summarize_output_effect(operation, original_content, modified_content)
+
+    if operation != "code_review":
+        return _build_non_code_process_detail(
+            filename=filename,
+            operation=operation,
+            operation_label=operation_label,
+            content_type=content_type,
+            score=score,
+            comment=comment,
+            operation_result=operation_result,
+            explicit_process=explicit_process,
+            instruction=instruction,
+            score_basis=score_basis,
+            deduction_reasons=deduction_reasons,
+            file_changes=file_changes,
+            output_path=output_path,
+        )
 
     lines = [
         f"1. 文件识别: 当前处理对象为 {filename}，按「{operation_label}」任务处理，输入依据为{content_type}。",
@@ -1043,6 +1060,149 @@ def _build_ai_process_detail(
         f"8. 输出记录: 已把处理后的内容写入 {output_path or '输出文件'}，并同步到文件级结果、报告和下载内容。",
     ]
     return "\n".join(lines)
+
+
+def _build_non_code_process_detail(
+    *,
+    filename: str,
+    operation: str,
+    operation_label: str,
+    content_type: str,
+    score: int | None,
+    comment: str,
+    operation_result: str,
+    explicit_process: str,
+    instruction: str,
+    score_basis: str,
+    deduction_reasons: str,
+    file_changes: str,
+    output_path: str | None,
+) -> str:
+    profile = {
+        "text_analysis": {
+            "scope_label": "分析范围",
+            "score_label": "分析完成度",
+            "basis_label": "分析依据",
+            "issue_label": "文本不足",
+            "process_label": "主题与主要发现",
+            "output_label": "输出说明",
+        },
+        "content_extraction": {
+            "scope_label": "提取范围",
+            "score_label": "提取完整度",
+            "basis_label": "提取依据",
+            "issue_label": "遗漏风险",
+            "process_label": "字段与事实提取",
+            "output_label": "输出说明",
+        },
+        "format_check": {
+            "scope_label": "检查范围",
+            "score_label": "格式规范度",
+            "basis_label": "检查依据",
+            "issue_label": "异常项",
+            "process_label": "命中规则与检查结论",
+            "output_label": "修正建议 / 输出说明",
+        },
+        "category_tagging": {
+            "scope_label": "分类范围",
+            "score_label": "分类置信度",
+            "basis_label": "分类依据",
+            "issue_label": "不确定因素",
+            "process_label": "分类与标签结果",
+            "output_label": "输出说明",
+        },
+        "custom": {
+            "scope_label": "处理范围",
+            "score_label": "完成度",
+            "basis_label": "处理依据",
+            "issue_label": "注意事项",
+            "process_label": "处理结论",
+            "output_label": "输出说明",
+        },
+    }.get(operation, {
+        "scope_label": "处理范围",
+        "score_label": "完成度",
+        "basis_label": "处理依据",
+        "issue_label": "注意事项",
+        "process_label": "处理结论",
+        "output_label": "输出说明",
+    })
+    issue_text = deduction_reasons or _default_issue_text(operation, score, comment)
+    process_text = _non_code_process_text(
+        explicit_process=explicit_process,
+        operation_result=operation_result,
+        comment=comment,
+    )
+    return "\n".join([
+        f"1. 文件识别: 当前处理对象为 {filename}，按「{operation_label}」任务处理，输入依据为{content_type}。",
+        f"2. {profile['scope_label']}: 已结合页面配置的批处理规则和自定义要求。自定义要求: {instruction}",
+        f"3. {profile['score_label']}: AI 给出的结果值为 {score if score is not None else '未给出'}。",
+        f"4. {profile['basis_label']}: {score_basis}",
+        f"5. {profile['process_label']}: {process_text}",
+        f"6. {profile['issue_label']}: {issue_text}",
+        f"7. {profile['output_label']}: {file_changes}",
+        f"8. 输出记录: 已把处理结果写入 {output_path or '输出文件'}，并同步到文件级结果、报告和下载内容。",
+    ])
+
+
+def _default_score_basis(operation: str) -> str:
+    return {
+        "text_analysis": "根据主题覆盖、结构识别、关键信息完整度和结论清晰度综合判断。",
+        "content_extraction": "根据关键字段、事实、实体和结论的覆盖完整度综合判断。",
+        "format_check": "根据格式规则命中情况、字段完整性和异常数量综合判断。",
+        "category_tagging": "根据文本特征、标签匹配度和分类确定性综合判断。",
+        "custom": "根据自定义规则命中情况、证据充分度和输出完整性综合判断。",
+    }.get(operation, "根据当前任务规则、内容证据和输出完整性综合判断。")
+
+
+def _default_issue_text(operation: str, score: int | None, comment: str) -> str:
+    if operation == "code_review":
+        return "无扣分。" if score == 100 else (comment or "未保留单独的扣分原因，请以批改结果为准。")
+
+    if score == 100:
+        return {
+            "text_analysis": "未发现明显文本分析遗漏。",
+            "content_extraction": "未发现明显遗漏风险。",
+            "format_check": "未发现明显格式异常。",
+            "category_tagging": "未发现明显不确定因素。",
+            "custom": "未发现明显注意事项。",
+        }.get(operation, "未发现明显问题。")
+
+    return comment or {
+        "text_analysis": "存在主题覆盖、结构识别或结论完整度方面的不足。",
+        "content_extraction": "存在字段、事实或关键结论遗漏的风险。",
+        "format_check": "存在格式规范、字段完整性或异常内容方面的问题。",
+        "category_tagging": "存在标签匹配或分类确定性不足。",
+        "custom": "存在自定义规则命中或输出完整性方面的注意事项。",
+    }.get(operation, "存在需要关注的问题。")
+
+
+def _summarize_output_effect(operation: str, original_content: str, modified_content: str) -> str:
+    if operation == "code_review":
+        return _summarize_content_changes(original_content, modified_content)
+
+    if original_content == modified_content:
+        return "AI 未改动文件正文，输出文件保留原内容；本次分析、检查或提取结论已写入结果字段和报告。"
+
+    original_lines = original_content.splitlines()
+    modified_lines = modified_content.splitlines()
+    line_delta = len(modified_lines) - len(original_lines)
+    char_delta = len(modified_content) - len(original_content)
+    return (
+        "AI 返回了可保存的处理结果内容；"
+        f"输出文件行数变化 {line_delta:+d} 行，字符数变化 {char_delta:+d}，具体内容以输出文件为准。"
+    )
+
+
+def _non_code_process_text(*, explicit_process: str, operation_result: str, comment: str) -> str:
+    if explicit_process and not _looks_like_code_review_process(explicit_process):
+        return explicit_process
+    return operation_result or comment or explicit_process or "AI 已完成该文件的处理。"
+
+
+def _looks_like_code_review_process(text: str) -> bool:
+    markers = ("给分依据", "扣分原因", "文件改动", "代码批改", "批改复盘")
+    return sum(1 for marker in markers if marker in text) >= 2
 
 
 def _summarize_custom_instruction(custom_instruction: str) -> str:
